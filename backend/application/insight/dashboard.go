@@ -52,7 +52,11 @@ func (ix *Index) monthlyTotals(months []Month) []domain.MonthlyTotal {
 	return totals
 }
 
-func (ix *Index) Dashboard(teacherName string) *domain.Dashboard {
+func (ix *Index) Dashboard(teacherName string, teacherIDs ...string) *domain.Dashboard {
+	teacherID := ""
+	if len(teacherIDs) > 0 {
+		teacherID = teacherIDs[0]
+	}
 	month := ix.lastClosedMonth()
 	late := ix.chargesWithStatus(domain.ChargeLate)
 	lateStudents := distinctStudents(late)
@@ -80,13 +84,13 @@ func (ix *Index) Dashboard(teacherName string) *domain.Dashboard {
 			DropoutCount:        len(ix.data.Students) - len(active),
 		},
 		MonthlyTotals:   ix.monthlyTotals(ix.period()),
-		TodaysClasses:   ix.todaysClasses(""),
+		TodaysClasses:   ix.todaysClasses("", ""),
 		OverdueStudents: overdueStudents(late, lateStudents),
 		RecentPayments:  ix.recentPayments(),
 		Birthdays:       ix.birthdays(),
 	}
-	if teacherName != "" {
-		dashboard.Teacher = ix.teacherSummary(teacherName)
+	if teacherName != "" || teacherID != "" {
+		dashboard.Teacher = ix.teacherSummary(teacherName, teacherID)
 	}
 	return dashboard
 }
@@ -132,11 +136,18 @@ func overdueStudents(late []*charge, students []*domain.Student) []domain.Overdu
 	return items
 }
 
-func (ix *Index) todaysClasses(teacher string) []domain.TodaysClass {
+func matchesTeacher(c *domain.Class, teacher, teacherID string) bool {
+	if teacherID != "" {
+		return c.TeacherID == teacherID
+	}
+	return teacher == "" || c.TeacherName == teacher
+}
+
+func (ix *Index) todaysClasses(teacher, teacherID string) []domain.TodaysClass {
 	today := ix.cal.Today()
 	var classes []*domain.Class
 	for _, c := range ix.currentClasses() {
-		if (teacher == "" || c.TeacherName == teacher) && c.StartDate <= ix.cal.TodayString() && meetsOn(c.WeekdaysLabel, today) {
+		if matchesTeacher(c, teacher, teacherID) && c.StartDate <= ix.cal.TodayString() && meetsOn(c.WeekdaysLabel, today) {
 			classes = append(classes, c)
 		}
 	}
@@ -236,12 +247,15 @@ func abs(v int) int {
 	return v
 }
 
-func (ix *Index) teacherSummary(teacher string) *domain.TeacherSummary {
+func (ix *Index) teacherSummary(teacher, teacherID string) *domain.TeacherSummary {
 	var classes []*domain.Class
 	for _, c := range ix.currentClasses() {
-		if c.TeacherName == teacher {
+		if matchesTeacher(c, teacher, teacherID) {
 			classes = append(classes, c)
 		}
+	}
+	if teacherID != "" && len(classes) > 0 {
+		teacher = classes[0].TeacherName
 	}
 	type pendingClass struct {
 		class *domain.Class
@@ -275,7 +289,7 @@ func (ix *Index) teacherSummary(teacher string) *domain.TeacherSummary {
 			nextExam = c
 		}
 	}
-	todays := ix.todaysClasses(teacher)
+	todays := ix.todaysClasses(teacher, teacherID)
 	tasks := []domain.TeacherTask{}
 	if len(pending) > 0 {
 		tasks = append(tasks, domain.TeacherTask{

@@ -128,8 +128,31 @@ func studentDocuments(db *DB) *table[domain.StudentDocuments, *domain.StudentDoc
 		scan: func() ([]any, func(*domain.StudentDocuments)) {
 			return nil, func(*domain.StudentDocuments) {}
 		},
-		children: []child[domain.StudentDocuments]{
-			documentsChild("student_document_files", func(s *domain.StudentDocuments) *[]domain.Document { return &s.Documents }),
+		children: []child[domain.StudentDocuments]{studentDocumentFilesChild()},
+	}
+}
+
+func studentDocumentFilesChild() child[domain.StudentDocuments] {
+	return child[domain.StudentDocuments]{
+		name: "student_document_files",
+		columns: []string{"document_id", "name", "size", "meta", "status", "document_type", "side", "captured_at", "confidence", "valid_until"},
+		rows: func(value *domain.StudentDocuments) [][]any {
+			rows := make([][]any, len(value.Documents))
+			for i, document := range value.Documents {
+				rows[i] = []any{document.ID, document.Name, document.Size, document.Meta, document.Status, document.DocumentType, document.Side, document.CapturedAt, document.Confidence, document.ValidUntil}
+			}
+			return rows
+		},
+		reset: func(value *domain.StudentDocuments) { value.Documents = []domain.Document{} },
+		scan: func() ([]any, func(*domain.StudentDocuments)) {
+			var document domain.Document
+			var confidence sql.NullFloat64
+			return []any{&document.ID, &document.Name, &document.Size, &document.Meta, &document.Status, &document.DocumentType, &document.Side, &document.CapturedAt, &confidence, &document.ValidUntil}, func(value *domain.StudentDocuments) {
+				if confidence.Valid {
+					document.Confidence = &confidence.Float64
+				}
+				value.Documents = append(value.Documents, document)
+			}
 		},
 	}
 }

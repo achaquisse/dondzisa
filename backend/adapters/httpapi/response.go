@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
+
 	"omniscience/domain"
 )
 
@@ -13,6 +16,21 @@ func respond(w http.ResponseWriter, status int, value any) {
 }
 
 func problem(w http.ResponseWriter, status int, title, detail, kind string) {
+	problemWithCause(w, status, title, detail, kind, nil)
+}
+
+func problemWithCause(w http.ResponseWriter, status int, title, detail, kind string, cause error) {
+	if status >= 500 {
+		root := cause
+		for root != nil && errors.Unwrap(root) != nil {
+			root = errors.Unwrap(root)
+		}
+		if cause != nil {
+			slog.Error("api server error", "status", status, "title", title, "detail", detail, "error", cause, "root_cause", root, "flow_id", w.Header().Get("X-Flow-ID"))
+		} else {
+			slog.Error("api server error", "status", status, "title", title, "detail", detail, "flow_id", w.Header().Get("X-Flow-ID"))
+		}
+	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	body := map[string]any{"title": title, "status": status}
@@ -45,7 +63,7 @@ func writeError(w http.ResponseWriter, err error) {
 	if status < 500 {
 		detail = domain.ErrorMessage(err)
 	}
-	problem(w, status, title, detail, "")
+	problemWithCause(w, status, title, detail, "", err)
 }
 
 func methodNotAllowed(w http.ResponseWriter, allow string) {

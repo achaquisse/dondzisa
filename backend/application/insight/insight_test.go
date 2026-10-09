@@ -54,6 +54,25 @@ func newIndex() *insight.Index {
 	return insight.NewIndex(fixture(), insight.NewCalendar(now))
 }
 
+func TestTeachersWithSameNameHaveDistinctSummaries(t *testing.T) {
+	data := fixture()
+	data.Classes[0].TeacherID = "u1"
+	data.Classes = append(data.Classes, &domain.Class{
+		ID: "t3", Name: "Inglês A2", CourseID: "c1", StartDate: "2026-07-01", EndDate: "2026-10-30",
+		WeekdaysLabel: "Seg · Qua", TeacherName: "Ana", TeacherID: "u2",
+	})
+	ix := insight.NewIndex(data, insight.NewCalendar(time.Date(2026, 10, 7, 16, 40, 0, 0, time.UTC)))
+	for _, tc := range []struct {
+		id      string
+		classID string
+	}{{"u1", "t1"}, {"u2", "t3"}} {
+		summary := ix.Dashboard("Ana", tc.id).Teacher
+		if summary == nil || summary.ClassCount != 1 || len(summary.TodaysClasses) != 1 || summary.TodaysClasses[0].ClassID != tc.classID {
+			t.Fatalf("teacher %s: %+v", tc.id, summary)
+		}
+	}
+}
+
 func TestTuitionCharges(t *testing.T) {
 	charges := newIndex().TuitionCharges()
 	byID := map[string]*domain.TuitionCharge{}

@@ -52,6 +52,7 @@ type Stores struct {
 	PaymentReversals      Store[PaymentReversal]
 	ReceiptCounters       Store[ReceiptCounter]
 	StudentDocuments      Store[StudentDocuments]
+	StudentMedia          StudentMediaService
 	ClassCancellations    Store[ClassCancellation]
 }
 

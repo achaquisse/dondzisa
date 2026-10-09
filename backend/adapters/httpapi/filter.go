@@ -15,7 +15,7 @@ func listParams(name string) map[string]bool {
 	}
 	switch name {
 	case "classes":
-		for _, field := range []string{"status", "period_from", "period_to", "course_id", "teacher_name"} {
+		for _, field := range []string{"status", "period_from", "period_to", "course_id", "teacher_name", "teacher_id"} {
 			allowed[field] = true
 		}
 	case "students":

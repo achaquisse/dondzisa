@@ -28,7 +28,8 @@ func NewStores(db *DB) *domain.Stores {
 		WaivedCharges:         waivedCharges(db),
 		PaymentReversals:      paymentReversals(db),
 		ReceiptCounters:       receiptCounters(db),
-		StudentDocuments:      studentDocuments(db),
+		StudentDocuments:      &studentMediaDocuments{table: studentDocuments(db)},
+		StudentMedia:          &studentMediaService{db: db},
 		ClassCancellations:    classCancellations(db),
 	}
 }

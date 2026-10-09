@@ -3,14 +3,23 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"omniscience/adapters/tesseract"
 	"omniscience/domain"
 )
 
@@ -274,10 +283,152 @@ func TestClassCapacityFollowsRoom(t *testing.T) {
 		t.Fatalf("class list: %s %v", response.Body.String(), err)
 	}
 	check(http.MethodGet, path+"/t1", "", http.StatusOK, 24)
-	created := check(http.MethodPost, path, `{"name":"Second","room":"Sala 1","capacity":1}`, http.StatusCreated, 24)
+	created := check(http.MethodPost, path, `{"name":"Second","room":"Sala 1","capacity":1,"teacher_name":"Ana","teacher_id":"u1"}`, http.StatusCreated, 24)
+	if classes.items[created].TeacherID != "u1" {
+		t.Fatalf("created class lost teacher identity: %+v", classes.items[created])
+	}
 	check(http.MethodPatch, path+"/"+created, `{"capacity":1}`, http.StatusOK, 24)
+	if classes.items[created].TeacherID != "u1" {
+		t.Fatalf("updated class lost teacher identity: %+v", classes.items[created])
+	}
 	capacity = 30
 	check(http.MethodGet, path+"/"+created, "", http.StatusOK, 30)
+}
+
+type scanReaderStub struct{ calls int }
+
+func (s *scanReaderStub) Read(_ context.Context, _ string, _ []domain.DocumentImage) (*domain.DocumentReading, error) {
+	s.calls++
+	name := "Ana"
+	return &domain.DocumentReading{Fields: domain.DocumentScanFields{FirstName: &name}, Confidence: 0.9}, nil
+}
+
+func TestDocumentScans(t *testing.T) {
+	s, _ := testServer()
+	reader := new(scanReaderStub)
+	s.Scans = domain.ScanService{Reader: reader}
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(pngData.Bytes())
+	body := `{"document_type":"bi","pages":[{"side":"front","content_type":"image/png","data":"` + encoded + `"}]}`
+	for _, tc := range []struct {
+		method, path, body, token string
+		want                      int
+	}{
+		{"POST", "/centres/alpha/document-scans", body, "valid", 200},
+		{"POST", "/centres/alpha/document-scans?extra=yes", body, "valid", 400},
+		{"POST", "/centres/alpha/document-scans", `{"document_type":"bi","pages":[],"extra":1}`, "valid", 400},
+		{"POST", "/centres/alpha/document-scans", `{"document_type":"bi","pages":[{"side":"front","content_type":"image/png","data":"Z2FyYmFnZQ=="}]}`, "valid", 422},
+		{"GET", "/centres/alpha/document-scans", "", "valid", 405},
+		{"POST", "/centres/beta/document-scans", body, "valid", 403},
+		{"POST", "/centres/unknown/document-scans", body, "valid", 404},
+		{"POST", "/centres/alpha/document-scans", body, "", 401},
+	} {
+		response := request(s, tc.method, tc.path, tc.body, tc.token)
+		if response.Code != tc.want {
+			t.Errorf("%s %s: %d want %d: %s", tc.method, tc.path, response.Code, tc.want, response.Body.String())
+		}
+		if tc.want == 200 {
+			var scan domain.DocumentScan
+			if err := json.Unmarshal(response.Body.Bytes(), &scan); err != nil || scan.ExtractedFields != 1 || scan.Pages[0].SizeBytes != pngData.Len() || response.Header().Get("X-Flow-ID") == "" {
+				t.Errorf("scan response: %+v %v", scan, err)
+			}
+		}
+		if tc.want == 422 && !strings.Contains(response.Body.String(), "/problems/unreadable-document") {
+			t.Errorf("unreadable response: %s", response.Body.String())
+		}
+	}
+	if reader.calls != 1 {
+		t.Errorf("reader called %d times", reader.calls)
+	}
+}
+
+func TestDocumentScansBIImageResponse(t *testing.T) {
+	path, err := exec.LookPath("tesseract")
+	if err != nil {
+		t.Skip("Tesseract is not installed")
+	}
+	available, err := exec.Command(path, "--list-langs").Output()
+	if err != nil || !strings.Contains(string(available), "\npor\n") || !strings.Contains(string(available), "\neng\n") {
+		t.Skip("Portuguese and English Tesseract models are required")
+	}
+	input := domain.DocumentScanRequest{DocumentType: domain.DocumentBI}
+	for _, side := range []string{domain.SideFront, domain.SideBack} {
+		data, err := os.ReadFile(filepath.Join("..", "..", ".testdata", "ac-bi-"+side+".png"))
+		if os.IsNotExist(err) {
+			t.Skip("local BI image samples are not available")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		input.Pages = append(input.Pages, domain.DocumentScanPageInput{Side: side, ContentType: "image/png", Data: base64.StdEncoding.EncodeToString(data)})
+	}
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path := os.Getenv("DOCUMENT_SCAN_TEST_PAYLOAD"); path != "" {
+		body, err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, _ := testServer()
+	s.Scans = domain.ScanService{Reader: &tesseract.DocumentReader{Path: path, Languages: "por+eng"}}
+	response := request(s, http.MethodPost, "/centres/alpha/document-scans", string(body), "valid")
+	if response.Code != http.StatusOK {
+		t.Fatalf("document scan status: %d: %s", response.Code, response.Body.String())
+	}
+	var result domain.DocumentScan
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Fields.Birthplace == nil || *result.Fields.Birthplace != "Maputo" {
+		t.Errorf("API birthplace: %v, want Maputo", result.Fields.Birthplace)
+	}
+	if result.Fields.IssuedOn == nil || *result.Fields.IssuedOn != "2025-02-14" {
+		t.Errorf("API issued_on: %v, want 2025-02-14", result.Fields.IssuedOn)
+	}
+}
+
+func TestServerErrorsLogCausesWithoutExposingThem(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	response := httptest.NewRecorder()
+	response.Header().Set("X-Flow-ID", "scan-123")
+	writeError(response, fmt.Errorf("vision OCR request failed: %w", errors.New("permission denied")))
+	if response.Code != http.StatusInternalServerError || strings.Contains(response.Body.String(), "permission denied") {
+		t.Fatalf("server response: %d %s", response.Code, response.Body.String())
+	}
+	var entry struct {
+		Level     string `json:"level"`
+		Error     string `json:"error"`
+		RootCause string `json:"root_cause"`
+		FlowID    string `json:"flow_id"`
+		Status    int    `json:"status"`
+	}
+	if err := json.Unmarshal(log.Bytes(), &entry); err != nil || entry.Level != "ERROR" || entry.Error != "vision OCR request failed: permission denied" || entry.RootCause != "permission denied" || entry.FlowID != "scan-123" || entry.Status != 500 {
+		t.Fatalf("error log: %s (%v)", log.String(), err)
+	}
+
+	log.Reset()
+	s, _ := testServer()
+	response = request(s, http.MethodPost, "/centres/alpha/document-scans", `{"document_type":"bi","pages":[{"side":"front","content_type":"image/png","data":"AAAA"}]}`, "valid")
+	if response.Code != 500 || !strings.Contains(log.String(), "document scan service is not configured") || strings.Contains(response.Body.String(), "document scan service") {
+		t.Fatalf("unconfigured scan: %d %s (log: %s)", response.Code, response.Body.String(), log.String())
+	}
+
+	log.Reset()
+	response = httptest.NewRecorder()
+	problem(response, http.StatusServiceUnavailable, "Service Unavailable", "Upstream unavailable", "")
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(log.String(), `"status":503`) || !strings.Contains(log.String(), `"detail":"Upstream unavailable"`) {
+		t.Fatalf("direct server error: %d (log: %s)", response.Code, log.String())
+	}
 }
 
 func TestRequestLogsNamedRoutes(t *testing.T) {

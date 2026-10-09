@@ -67,9 +67,16 @@ func (s *Student) ItemID() string      { return s.ID }
 func (s *Student) SetItemID(id string) { s.ID = id }
 
 type Document struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
-	Size string `json:"size"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name,omitempty"`
+	Size         string   `json:"size"`
+	Meta         string   `json:"meta,omitempty"`
+	Status       string   `json:"st,omitempty"`
+	DocumentType string   `json:"document_type,omitempty"`
+	Side         string   `json:"side,omitempty"`
+	CapturedAt   string   `json:"captured_at,omitempty"`
+	Confidence   *float64 `json:"confidence,omitempty"`
+	ValidUntil   string   `json:"valid_until,omitempty"`
 }
 
 const (

@@ -2,3 +2,5 @@
 .zencoder
 .DS_Store
 .idea
+.testdata
+gcloudvision-credentials.json

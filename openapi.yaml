@@ -6717,7 +6717,15 @@ paths:
                   birthplace: Matola, Maputo
                   document_number: 110305678912B
                   valid_until: "2031-03-14"
-                extracted_fields: 7
+                  height: 1,68 m
+                  address: AV LUCAS LUALI 480 3° ANDAR ALTO MAE-B
+                  issued_on: "2026-03-15"
+                  issued_in: CIDADE DE MAPUTO
+                  marital_status: SOLTEIRA
+                  father_name: João Simão
+                  mother_name: Maria Nonsa
+                  card_serial: AA1234567
+                extracted_fields: 15
                 confidence: 0.97
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -10333,8 +10341,8 @@ components:
           type: integer
           description: Number of non-null entries in `fields`.
           minimum: 0
-          maximum: 7
-          example: 7
+          maximum: 15
+          example: 15
         confidence:
           type: number
           description: Mean OCR confidence, from 0 to 1.
@@ -10352,6 +10360,14 @@ components:
         - birthplace
         - document_number
         - valid_until
+        - height
+        - address
+        - issued_on
+        - issued_in
+        - marital_status
+        - father_name
+        - mother_name
+        - card_serial
       properties:
         first_name:
           type: string
@@ -10389,7 +10405,7 @@ components:
         birthplace:
           type: string
           nullable: true
-          description: Place of birth as `City, Province`. Only read from the back of a `bi`.
+          description: Place of birth, read from the front of a `bi`.
           example: Matola, Maputo
           minLength: 1
           maxLength: 80
@@ -10409,6 +10425,64 @@ components:
           minLength: 10
           maxLength: 10
           pattern: ^\d{4}-\d{2}-\d{2}$
+        height:
+          type: string
+          nullable: true
+          description: Height printed on the front of a `bi`.
+          example: 1,68 m
+          minLength: 1
+          maxLength: 10
+        address:
+          type: string
+          nullable: true
+          description: Residential address printed on the front of a `bi`.
+          example: AV LUCAS LUALI 480 3° ANDAR ALTO MAE-B
+          minLength: 1
+          maxLength: 242
+        issued_on:
+          type: string
+          format: date
+          nullable: true
+          description: Issue date printed on the back of a `bi`.
+          example: "2026-03-15"
+          minLength: 10
+          maxLength: 10
+          pattern: ^\d{4}-\d{2}-\d{2}$
+        issued_in:
+          type: string
+          nullable: true
+          description: Place of issue printed on the back of a `bi`.
+          example: CIDADE DE MAPUTO
+          minLength: 1
+          maxLength: 80
+        marital_status:
+          type: string
+          nullable: true
+          description: Marital status printed on the back of a `bi`.
+          example: SOLTEIRA
+          minLength: 1
+          maxLength: 80
+        father_name:
+          type: string
+          nullable: true
+          description: Father's name printed on the back of a `bi`.
+          example: João Simão
+          minLength: 1
+          maxLength: 80
+        mother_name:
+          type: string
+          nullable: true
+          description: Mother's name printed on the back of a `bi`.
+          example: Maria Nonsa
+          minLength: 1
+          maxLength: 80
+        card_serial:
+          type: string
+          nullable: true
+          description: Card serial printed on the back of a `bi`, distinct from the identity document number.
+          example: AA1234567
+          minLength: 9
+          maxLength: 9
       description: Fields read from the document; `null` when not present or not readable.
     ClassCancellation:
       allOf:

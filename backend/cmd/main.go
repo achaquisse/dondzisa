@@ -16,6 +16,8 @@ import (
 	"omniscience/adapters/google"
 	"omniscience/adapters/httpapi"
 	"omniscience/adapters/mysql"
+	"omniscience/adapters/tesseract"
+	"omniscience/domain"
 	"omniscience/telemetry"
 )
 
@@ -60,7 +62,12 @@ func run() error {
 	if address == "" {
 		address = ":8080"
 	}
+	reader, err := tesseract.NewDocumentReader()
+	if err != nil {
+		return fmt.Errorf("configure Tesseract OCR: %w", err)
+	}
 	handler := httpapi.New(stores, &google.Verifier{Audience: audience}, mysql.NewPrincipalService(db), mysql.NewIdempotencyService(db), mysql.NewCentreDataService(stores))
+	handler.Scans = domain.ScanService{Reader: reader}
 	server := &http.Server{Addr: address, Handler: otelhttp.NewHandler(handler, "api"), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

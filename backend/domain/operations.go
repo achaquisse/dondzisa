@@ -37,8 +37,11 @@ const (
 )
 
 type AttendanceMark struct {
-	ID     string `json:"id"`
-	Status string `json:"status,omitempty"`
+	ID        string `json:"id"`
+	Status    string `json:"status,omitempty"`
+	ClassID   string `json:"class_id,omitempty"`
+	StudentID string `json:"student_id,omitempty"`
+	Date      string `json:"date,omitempty"`
 }
 
 func (a *AttendanceMark) ItemID() string      { return a.ID }

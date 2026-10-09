@@ -36,8 +36,8 @@ func studentEnrollments(db *DB) *table[domain.StudentEnrollments, *domain.Studen
 	}
 }
 
-func attendanceMarks(db *DB) *table[domain.AttendanceMark, *domain.AttendanceMark] {
-	return &table[domain.AttendanceMark, *domain.AttendanceMark]{
+func attendanceMarks(db *DB) *attendanceStore {
+	return &attendanceStore{table: &table[domain.AttendanceMark, *domain.AttendanceMark]{
 		db:         db,
 		name:       "attendance_marks",
 		collection: domain.CollectionAttendanceMarks,
@@ -48,7 +48,7 @@ func attendanceMarks(db *DB) *table[domain.AttendanceMark, *domain.AttendanceMar
 			var a domain.AttendanceMark
 			return []any{&a.Status}, func(out *domain.AttendanceMark) { *out = a }
 		},
-	}
+	}}
 }
 
 func scoresChild[T any](name string, get func(*T) *domain.Scores) child[T] {

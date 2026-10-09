@@ -103,6 +103,7 @@ func ClassesView(ix *Index) View[*domain.Class] {
 			},
 			"course_id":    func(c *domain.Class, values []string) bool { return oneOf(c.CourseID, values) },
 			"teacher_name": func(c *domain.Class, values []string) bool { return oneOf(c.TeacherName, values) },
+			"teacher_id":   func(c *domain.Class, values []string) bool { return oneOf(c.TeacherID, values) },
 		},
 		Search: func(c *domain.Class) string { return c.Name + " " + c.TeacherName },
 		Sorts: map[string]func(*domain.Class) any{

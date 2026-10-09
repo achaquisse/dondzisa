@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/url"
 	"omniscience/domain"
@@ -20,6 +21,7 @@ type Server struct {
 	Principals  domain.PrincipalService
 	Idempotency domain.IdempotencyService
 	Data        domain.CentreDataService
+	Scans       domain.DocumentScanService
 	Now         func() time.Time
 	routes      map[string]route
 	handler     http.Handler
@@ -79,6 +81,10 @@ func New(stores *domain.Stores, verifier domain.TokenVerifier, principals domain
 	router.HandleFunc("/centres/{centreID}/reports/{id}", s.dispatch)
 	router.HandleFunc("/centres/{centreID}/document-scans", s.dispatch)
 	router.HandleFunc("/centres/{centreID}/classes/{id}/students", s.dispatch)
+	router.HandleFunc("/centres/{centreID}/students/{id}/photo", s.dispatch)
+	router.HandleFunc("/centres/{centreID}/students/{id}/documents/{documentID}/image", s.dispatch)
+	router.HandleFunc("/centres/{centreID}/students/{id}/attendance-history", s.dispatch)
+	router.HandleFunc("/centres/{centreID}/students/{id}/academic-history", s.dispatch)
 	s.handler = router
 	return s
 }
@@ -124,7 +130,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 	if flow == "" || len(flow) > 128 || strings.ContainsAny(flow, "\r\n") {
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
-			problem(w, http.StatusInternalServerError, "Internal Server Error", "", "")
+			writeError(w, fmt.Errorf("generate flow ID: %w", err))
 			return
 		}
 		flow = hex.EncodeToString(id[:])
@@ -150,9 +156,12 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 		id = rest[1]
 	}
 	classStudents := centreID != domain.Organisation && len(rest) == 3 && rest[0] == "classes" && rest[2] == "students"
+	studentMedia := centreID != domain.Organisation && resource == "students" && ((len(rest) == 3 && rest[2] == "photo") || (len(rest) == 5 && rest[2] == "documents" && rest[4] == "image"))
+	studentHistory := centreID != domain.Organisation && resource == "students" && len(rest) == 3 && (rest[2] == "attendance-history" || rest[2] == "academic-history")
+	studentProfile := studentMedia || studentHistory
 	derived := centreID != domain.Organisation && (resource == "tuition-charges" || resource == "dashboard" || resource == "reports" || resource == "document-scans" || classStudents)
 	route, found := s.routes[resource]
-	if !self && !derived && (!found || route.scoped != (centreID != domain.Organisation) || len(rest) > 2 || id == "" && len(rest) == 2) {
+	if !self && !derived && !studentProfile && (!found || route.scoped != (centreID != domain.Organisation) || len(rest) > 2 || id == "" && len(rest) == 2) {
 		problem(w, http.StatusNotFound, "Not Found", "", "")
 		return
 	}
@@ -161,7 +170,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Verifier == nil || s.Principals == nil {
-		problem(w, http.StatusInternalServerError, "Internal Server Error", "", "")
+		writeError(w, fmt.Errorf("token verifier or principal service is not configured"))
 		return
 	}
 	authorization := strings.Fields(r.Header.Get("Authorization"))
@@ -215,7 +224,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if route.readOnly || derived && resource != "document-scans" {
+	if studentHistory || route.readOnly || derived && resource != "document-scans" {
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
 			return
@@ -231,6 +240,18 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := &domain.Actor{UserID: principal.ID, UserName: principal.Name, Centres: principal.CentreIDs(), Method: r.Method, DeviceLabel: r.UserAgent(), IPAddress: clientIP(r.RemoteAddr)}
 	r = r.WithContext(domain.NewContextWithActor(context.WithValue(r.Context(), principalKey{}, principal), actor))
+	if studentMedia {
+		documentID := ""
+		if len(rest) == 5 {
+			documentID = rest[3]
+		}
+		s.serveStudentMedia(w, r, centreID, rest[1], documentID)
+		return
+	}
+	if studentHistory {
+		s.serveStudentHistory(w, r, centreID, rest[1], rest[2])
+		return
+	}
 	if derived {
 		s.serveDerived(w, r, centreID, rest)
 		return
