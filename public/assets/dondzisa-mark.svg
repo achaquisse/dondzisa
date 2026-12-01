@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Dondzisa">
+  <defs>
+    <linearGradient id="dz-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E8335A"/>
+      <stop offset="1" stop-color="#C8103A"/>
+    </linearGradient>
+    <clipPath id="dz-tile"><rect width="64" height="64" rx="15"/></clipPath>
+    <clipPath id="dz-in"><rect x="24" y="10" width="32" height="22" rx="3"/></clipPath>
+    <mask id="dz-out"><rect width="64" height="64" fill="#fff"/><rect x="24" y="10" width="32" height="22" rx="3" fill="#000"/></mask>
+  </defs>
+  <g clip-path="url(#dz-tile)">
+    <rect width="64" height="64" fill="url(#dz-bg)"/>
+    <!-- blackboard -->
+    <rect x="24" y="10" width="32" height="22" rx="3" fill="#FFFFFF"/>
+    <path d="M31 17.5 H49 M39 23.5 H49" stroke="#D9123F" stroke-opacity="0.45" stroke-width="2.6" stroke-linecap="round"/>
+    <!-- teacher -->
+    <circle cx="15" cy="31" r="5.2" fill="#FFFFFF"/>
+    <path d="M4 66 V48 C4 42 8.5 38.5 15 38.5 C20 38.5 23.5 41 24.5 45 L25 66 Z" fill="#FFFFFF"/>
+    <!-- arm + pointer -->
+    <g mask="url(#dz-out)" stroke="#FFFFFF" stroke-linecap="round">
+      <path d="M19.5 42 L27 35.5" stroke-width="4.6"/>
+      <path d="M27 35.5 L37 25.5" stroke-width="2.2"/>
+    </g>
+    <g clip-path="url(#dz-in)" stroke="#D9123F" stroke-linecap="round">
+      <path d="M27 35.5 L37 25.5" stroke-width="2.2"/>
+    </g>
+  </g>
+</svg>

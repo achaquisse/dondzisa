@@ -1,0 +1,47 @@
+import { css } from "../style.ts";
+
+/** WhatsApp's mark (simplified single-path glyph), in its brand green. */
+export function WhatsAppGlyph({ fill = "#25D366" }: { fill?: string } = {}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      aria-hidden="true"
+      focusable="false"
+      style={{ display: "block" }}
+    >
+      <path
+        fill={fill}
+        d="M12.04 2a9.9 9.9 0 0 0-8.5 14.98L2 22l5.17-1.5A9.9 9.9 0 1 0 12.04 2Zm0 18.1a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3.07.9.9-3-.2-.31a8.2 8.2 0 1 1 6.85 3.74Zm4.5-6.14c-.25-.12-1.46-.72-1.69-.8-.22-.08-.39-.12-.55.13-.16.24-.63.8-.78.96-.14.16-.29.18-.53.06-.25-.12-1.04-.38-1.98-1.22-.73-.65-1.23-1.46-1.37-1.7-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.15.16-.25.25-.41.08-.17.04-.31-.02-.43-.06-.13-.55-1.33-.76-1.82-.2-.48-.4-.41-.55-.42h-.47a.9.9 0 0 0-.65.31c-.22.24-.86.84-.86 2.04s.88 2.37 1 2.53c.12.17 1.73 2.64 4.2 3.7.58.25 1.04.4 1.4.52.59.19 1.12.16 1.54.1.47-.07 1.46-.6 1.66-1.18.21-.58.21-1.07.15-1.18-.06-.1-.22-.16-.47-.28Z"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Icon shown inside a contact field: WhatsApp for phone numbers (receipts and
+ * notices are sent there), an envelope for email.
+ */
+export function ContactIcon({ kind }: { kind: "whatsapp" | "mail" }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={css(
+        "position:absolute;left:11px;top:0;bottom:0;display:flex;align-items:center;pointer-events:none;color:#8A8083",
+      )}
+    >
+      {kind === "whatsapp" ? (
+        <WhatsAppGlyph />
+      ) : (
+        <span
+          style={css(
+            "font-family:'Material Symbols Rounded';font-size:17px;line-height:1",
+          )}
+        >
+          mail
+        </span>
+      )}
+    </span>
+  );
+}

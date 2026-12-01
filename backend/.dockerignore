@@ -1,6 +1,0 @@
-.env
-.env.*
-*.json
-**/*.json
-.git
-.zencoder

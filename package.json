@@ -1,0 +1,53 @@
+{
+  "name": "omniscience-management",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --test src/**/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check index.html vite.config.ts tsconfig.json src",
+    "db:start": "supabase start -x studio",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
+    "db:reset": "npm run db:seed:generate && supabase db reset",
+    "db:seed:generate": "node scripts/generate-seed.ts",
+    "db:types": "supabase gen types typescript --local > src/data/supabase/database.types.ts",
+    "db:test": "SUPABASE_TEST_SECRET_KEY=$(supabase status -o env 2>/dev/null | sed -n 's/^SECRET_KEY=\"\\(.*\\)\"$/\\1/p') SUPABASE_TEST_URL=http://127.0.0.1:54321 SUPABASE_TEST_KEY=sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH node --test src/data/supabase/server.integration.test.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@tanstack/react-query": "^5.104.1",
+    "axios": "^1.20.0",
+    "i18next": "^26.4.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "msw": "^3.0.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-i18next": "^17.0.15",
+    "react-router-dom": "^7.18.4",
+    "tailwindcss": "^4.3.3",
+    "tesseract.js": "^7.0.0",
+    "write-excel-file": "^4.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "prettier": "^3.9.9",
+    "supabase": "^3.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.2"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
+  }
+}

@@ -1,0 +1,1165 @@
+import { useState } from "react";
+import type {
+  ButtonHTMLAttributes,
+  ChangeEvent,
+  FormEvent,
+  ReactNode,
+} from "react";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { fetchSelf, toApiError } from "../data/api.ts";
+import { CENTRE_PLANS } from "../data/fieldRules.ts";
+import {
+  INPUT_RULES as IR,
+  firstError,
+  numberError,
+  parseNumber,
+  phoneError,
+  taxIdError,
+  textError,
+} from "../data/inputRules.ts";
+import { EMAIL_PATTERN } from "../data/administration.ts";
+import { ADMIN_PATH, adminTabFromPath } from "../router/paths.ts";
+import type { AdminTab } from "../router/paths.ts";
+import { APP_NAME, BrandMark } from "../components/BrandLogo.tsx";
+import { StatusScreen } from "../components/StatusScreen.tsx";
+import {
+  createCentre,
+  fetchAdminCentres,
+  fetchAuditPage,
+  fetchSignInsPage,
+  setCentreStatus,
+  slugify,
+  updateCentre,
+} from "./adminApi.ts";
+import type { AdminCentre, CentreInput } from "./adminApi.ts";
+import { enterCentre, leaveCentre } from "./centreAccess.ts";
+
+/**
+ * Platform administration (/administrator): centres and their Gestor
+ * principal, the audit trail and the sign-ins of every centre. Only the
+ * whitelisted platform administrators get in; the API enforces the same.
+ */
+export function AdministratorArea({ onSignOut }: { onSignOut: () => void }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const self = useQuery({
+    queryKey: ["admin-self"],
+    queryFn: fetchSelf,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const tab = adminTabFromPath(pathname);
+
+  if (self.isPending) return <StatusScreen message="A carregar…" />;
+  if (self.isError)
+    return (
+      <StatusScreen
+        role="alert"
+        message="Não foi possível carregar os dados."
+        action="Tentar novamente"
+        onAction={() => void self.refetch()}
+      />
+    );
+
+  const me = self.data;
+  const hasCentres = me.centres.length > 0;
+  const signOut = () => {
+    try {
+      localStorage.removeItem("omni_auth_v1");
+    } catch {}
+    onSignOut();
+  };
+
+  if (!me.admin)
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#f4f2f2] p-6 text-center text-sm text-[#1f1a1c]">
+        <Icon name="lock" className="text-[35px] text-[#b50f35]" />
+        <h1 className="text-xl font-semibold">Sem acesso à administração</h1>
+        <p className="max-w-md text-[#6e6668]">
+          A conta {me.email} não está na lista de administradores da plataforma.
+        </p>
+        <div className="flex gap-2">
+          {hasCentres ? (
+            <PrimaryButton onClick={() => navigate("/dashboard")}>
+              Ir para a aplicação
+            </PrimaryButton>
+          ) : null}
+          <SecondaryButton onClick={signOut}>Terminar sessão</SecondaryButton>
+        </div>
+      </div>
+    );
+
+  if (!tab) return <Navigate to={ADMIN_PATH} replace />;
+
+  const tabs: [AdminTab, string, string][] = [
+    ["centres", "Centros", "domain"],
+    ["audit", "Auditoria", "manage_search"],
+    ["sign-ins", "Inícios de sessão", "login"],
+  ];
+
+  return (
+    <div className="app-shell flex min-h-screen flex-col text-sm tabular-nums">
+      <div aria-hidden="true" className="app-bg">
+        <span className="app-orb app-orb-a" />
+        <span className="app-orb app-orb-b" />
+      </div>
+      <div className="topnav-wrap">
+        <div className="topnav">
+          <span className="topnav-brand">
+            <BrandMark size={34} />
+            <span className="topnav-brand-name">{APP_NAME}</span>
+          </span>
+          <span className="admin-badge">
+            <Icon name="shield_person" />
+            Administração
+          </span>
+          <div className="topnav-spacer" />
+          {hasCentres ? (
+            <button
+              className="admin-link"
+              onClick={() => navigate("/dashboard")}
+            >
+              <Icon name="arrow_back" />
+              <span>Ir para a aplicação</span>
+            </button>
+          ) : null}
+          <span className="admin-user" title={me.email}>
+            {me.name || me.email}
+          </span>
+          <button
+            className="admin-link"
+            onClick={signOut}
+            aria-label="Terminar sessão"
+            title="Terminar sessão"
+          >
+            <Icon name="logout" />
+          </button>
+        </div>
+      </div>
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="mx-auto flex w-full max-w-[1190px] flex-col gap-5 px-[clamp(14px,3vw,28px)] pt-[5px] pb-[clamp(21px,4vw,42px)]">
+          <header className="page-header">
+            <h1 className="page-title">Administração da plataforma</h1>
+            <div className="page-subtitle">
+              Centros, gestores principais, auditoria e inícios de sessão de
+              todos os centros
+            </div>
+          </header>
+          <nav className="admin-tabs" aria-label="Administração">
+            {tabs.map(([id, label, icon]) => (
+              <button
+                key={id}
+                className={"admin-tab" + (tab === id ? " admin-tab-on" : "")}
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() =>
+                  navigate(
+                    id === "centres" ? ADMIN_PATH : `${ADMIN_PATH}/${id}`,
+                  )
+                }
+              >
+                <Icon name={icon} />
+                {label}
+              </button>
+            ))}
+          </nav>
+          {tab === "centres" ? <CentresTab me={me} /> : null}
+          {tab === "audit" ? <AuditTab /> : null}
+          {tab === "sign-ins" ? <SignInsTab /> : null}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shared pieces
+// ---------------------------------------------------------------------------
+
+function Icon({ name, className = "" }: { name: string; className?: string }) {
+  return (
+    <span aria-hidden="true" className={"admin-icon " + className}>
+      {name}
+    </span>
+  );
+}
+
+function PrimaryButton({
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" className="admin-btn admin-btn-primary" {...props}>
+      {children}
+    </button>
+  );
+}
+
+function SecondaryButton({
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" className="admin-btn" {...props}>
+      {children}
+    </button>
+  );
+}
+
+function Notice({
+  tone,
+  children,
+}: {
+  tone: "error" | "ok";
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role={tone === "error" ? "alert" : "status"}
+      className={"admin-notice admin-notice-" + tone}
+    >
+      {children}
+    </div>
+  );
+}
+
+const errorMessage = (error: unknown) => {
+  const problem = toApiError(error);
+  if (problem.status === 409)
+    return "Já existe um centro com este ID, ou o centro já tem um Gestor principal.";
+  if (problem.status === 403) return "Não tem permissão para esta operação.";
+  return problem.message || "Não foi possível guardar.";
+};
+
+function Pager({
+  offset,
+  limit,
+  total,
+  onOffset,
+}: {
+  offset: number;
+  limit: number;
+  total: number;
+  onOffset: (offset: number) => void;
+}) {
+  const last = Math.min(total, offset + limit);
+  return (
+    <div className="admin-pager">
+      <span>
+        {total ? `${offset + 1}–${last} de ${total}` : "0 resultados"}
+      </span>
+      <SecondaryButton
+        disabled={offset === 0}
+        onClick={() => onOffset(Math.max(0, offset - limit))}
+        aria-label="Página anterior"
+      >
+        <Icon name="chevron_left" />
+      </SecondaryButton>
+      <SecondaryButton
+        disabled={last >= total}
+        onClick={() => onOffset(offset + limit)}
+        aria-label="Página seguinte"
+      >
+        <Icon name="chevron_right" />
+      </SecondaryButton>
+    </div>
+  );
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+function dateTime(value: unknown) {
+  const text = String(value ?? "");
+  // Audit times are local wall-clock times without a zone.
+  const local = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(text);
+  if (local && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(text))
+    return `${local[3]}/${local[2]}/${local[1]} ${local[4]}:${local[5]}`;
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return "—";
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// ---------------------------------------------------------------------------
+// Centres
+// ---------------------------------------------------------------------------
+
+type CentreForm = {
+  mode: "new" | "edit";
+  centre?: AdminCentre;
+  id: string;
+  idTouched: boolean;
+  name: string;
+  city: string;
+  plan: string;
+  address: string;
+  taxId: string;
+  phone: string;
+  email: string;
+  fee: string;
+  managerEmail: string;
+  managerName: string;
+};
+
+const EMPTY_FORM: CentreForm = {
+  mode: "new",
+  id: "",
+  idTouched: false,
+  name: "",
+  city: "",
+  plan: "Filial",
+  address: "",
+  taxId: "",
+  phone: "",
+  email: "",
+  fee: "",
+  managerEmail: "",
+  managerName: "",
+};
+
+function formFor(centre: AdminCentre): CentreForm {
+  const text = (key: string) => String(centre[key] ?? "");
+  const fee = centre.enrolment_fee as { amount?: number } | undefined;
+  return {
+    mode: "edit",
+    centre,
+    id: centre.id,
+    idTouched: true,
+    name: text("name"),
+    city: text("city"),
+    plan: text("plan") || "Filial",
+    address: text("address"),
+    taxId: text("tax_id"),
+    phone: text("phone"),
+    email: text("email"),
+    fee: fee?.amount === undefined ? "" : String(fee.amount),
+    managerEmail: centre.manager?.email ?? "",
+    managerName: centre.manager?.name ?? "",
+  };
+}
+
+type AdminSelf = Awaited<ReturnType<typeof fetchSelf>>;
+
+function CentresTab({ me }: { me: AdminSelf }) {
+  const queryClient = useQueryClient();
+  // Accessing a centre as its Gestor principal (confirmed first).
+  const [entering, setEntering] = useState<AdminCentre | null>(null);
+  const access = useMutation({
+    mutationFn: (centre: AdminCentre) =>
+      enterCentre(centre, { id: me.id, name: me.name, email: me.email }),
+    onError: (error) => {
+      setEntering(null);
+      setNotice({ tone: "error", text: errorMessage(error) });
+    },
+  });
+  const ending = useMutation({ mutationFn: leaveCentre });
+  const active =
+    me.access && Date.parse(me.access.expires_at) > Date.now()
+      ? me.access
+      : null;
+  const centres = useQuery({
+    queryKey: ["admin-centres"],
+    queryFn: fetchAdminCentres,
+  });
+  const [form, setForm] = useState<CentreForm | null>(null);
+  const [notice, setNotice] = useState<{
+    tone: "ok" | "error";
+    text: string;
+  } | null>(null);
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["admin-centres"] });
+  const archive = useMutation({
+    mutationFn: (centre: AdminCentre) =>
+      setCentreStatus(
+        centre,
+        centre.status === "archived" ? "active" : "archived",
+      ),
+    onSuccess: (centre) => {
+      setNotice({
+        tone: "ok",
+        text:
+          centre.status === "archived"
+            ? `${centre.name} foi arquivado · dados preservados, acesso bloqueado`
+            : `${centre.name} foi reactivado`,
+      });
+      void refresh();
+    },
+    onError: (error) => setNotice({ tone: "error", text: errorMessage(error) }),
+  });
+
+  if (centres.isPending)
+    return <div className="min-h-40" role="status" aria-label="A carregar" />;
+  if (centres.isError)
+    return <Notice tone="error">Não foi possível carregar os centros.</Notice>;
+
+  const items = centres.data;
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[#6e6668]">
+          {items.length} {items.length === 1 ? "centro" : "centros"} · cada
+          centro tem um único Gestor principal, que convida os restantes
+          utilizadores.
+        </p>
+        <PrimaryButton onClick={() => setForm(EMPTY_FORM)}>
+          <Icon name="add" />
+          Novo centro
+        </PrimaryButton>
+      </div>
+      {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+      {active ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#f4a3b5] bg-[#fdecef] px-4 py-3 text-[#7a0f2a]"
+        >
+          <Icon name="admin_panel_settings" />
+          <span className="min-w-0 flex-1">
+            Acesso activo a{" "}
+            <b className="font-semibold">{active.centre_name}</b> como Gestor
+            principal · termina às{" "}
+            {new Date(active.expires_at).toLocaleTimeString("pt-MZ", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
+          <SecondaryButton
+            disabled={access.isPending}
+            onClick={() => {
+              const centre = items.find((item) => item.id === active.centre_id);
+              if (centre) access.mutate(centre);
+            }}
+          >
+            <Icon name="login" />
+            Voltar ao centro
+          </SecondaryButton>
+          <SecondaryButton
+            disabled={ending.isPending}
+            onClick={() => ending.mutate()}
+          >
+            <Icon name="logout" />
+            Terminar acesso
+          </SecondaryButton>
+        </div>
+      ) : null}
+      <div className="grid gap-[12px] [grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))]">
+        {items.map((centre) => {
+          const archived = centre.status === "archived";
+          return (
+            <article
+              key={centre.id}
+              className={"admin-card" + (archived ? " opacity-60" : "")}
+              aria-label={String(centre.name)}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold">{centre.name}</h2>
+                  <div className="text-[11px] text-[#6e6668]">
+                    {String(centre.city ?? "")}
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-1.5">
+                  {archived ? (
+                    <span className="admin-pill">Arquivado</span>
+                  ) : null}
+                  {centre.plan ? (
+                    <span className="admin-pill">{String(centre.plan)}</span>
+                  ) : null}
+                </div>
+              </div>
+              <div className="admin-id" title="ID único do centro · permanente">
+                <Icon name="lock" />
+                {centre.id}
+              </div>
+              <div className="admin-manager">
+                <Icon name="workspace_premium" />
+                <div className="min-w-0">
+                  <div className="text-xs text-[#6e6668]">Gestor principal</div>
+                  {centre.manager ? (
+                    <>
+                      <div className="truncate font-medium">
+                        {centre.manager.name || centre.manager.email}
+                      </div>
+                      <div className="truncate text-xs text-[#6e6668]">
+                        {centre.manager.email}
+                        {centre.manager.status === "invited"
+                          ? " · convite pendente"
+                          : ""}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="font-medium text-[#b50f35]">
+                      Sem Gestor principal
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-xs text-[#6e6668]">
+                <Stat value={centre.student_count} label="alunos" />
+                <Stat value={centre.class_count} label="turmas" />
+                <Stat value={centre.member_count} label="utilizadores" />
+              </div>
+              <div className="flex flex-wrap gap-1.5 border-t border-[#f4f0f1] pt-2.5">
+                {!archived ? (
+                  <PrimaryButton
+                    onClick={() => setEntering(centre)}
+                    disabled={access.isPending}
+                  >
+                    <Icon name="login" />
+                    Aceder
+                  </PrimaryButton>
+                ) : null}
+                <SecondaryButton onClick={() => setForm(formFor(centre))}>
+                  <Icon name="edit" />
+                  Editar
+                </SecondaryButton>
+                <SecondaryButton
+                  disabled={archive.isPending}
+                  onClick={() => archive.mutate(centre)}
+                >
+                  <Icon name={archived ? "unarchive" : "archive"} />
+                  {archived ? "Reactivar" : "Arquivar"}
+                </SecondaryButton>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {entering ? (
+        <div className="admin-layer" role="presentation">
+          <div
+            className="admin-scrim"
+            onClick={() => !access.isPending && setEntering(null)}
+          />
+          <div
+            className="admin-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-access-title"
+          >
+            <h2 id="admin-access-title" className="text-lg font-semibold">
+              Aceder a {entering.name}
+            </h2>
+            <p className="text-[#4a4245]">
+              Vai entrar na aplicação deste centro com as permissões do{" "}
+              <b className="font-semibold">Gestor principal</b>, durante até 4
+              horas ou até terminar o acesso.
+            </p>
+            <Notice tone="ok">
+              O início e o fim do acesso, e tudo o que fizer no centro, ficam
+              registados na auditoria do centro em seu nome.
+            </Notice>
+            <div className="flex justify-end gap-2">
+              <SecondaryButton
+                disabled={access.isPending}
+                onClick={() => setEntering(null)}
+              >
+                Cancelar
+              </SecondaryButton>
+              <PrimaryButton
+                disabled={access.isPending}
+                onClick={() => access.mutate(entering)}
+              >
+                <Icon name="login" />
+                {access.isPending ? "A abrir…" : "Aceder ao centro"}
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {form ? (
+        <CentreDialog
+          form={form}
+          taken={items.map((item) => item.id)}
+          onClose={() => setForm(null)}
+          onSaved={(centre, created) => {
+            setForm(null);
+            setNotice({
+              tone: "ok",
+              text: created
+                ? `Centro criado · ${centre.id}` +
+                  (centre.manager?.status === "invited"
+                    ? ` · convite enviado a ${centre.manager.email}`
+                    : "")
+                : "Centro actualizado",
+            });
+            void refresh();
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function Stat({ value, label }: { value: unknown; label: string }) {
+  return (
+    <div>
+      <div className="text-lg font-semibold text-[#1f1a1c]">
+        {typeof value === "number" ? value : 0}
+      </div>
+      {label}
+    </div>
+  );
+}
+
+function CentreDialog({
+  form: initial,
+  taken,
+  onClose,
+  onSaved,
+}: {
+  form: CentreForm;
+  taken: string[];
+  onClose: () => void;
+  onSaved: (centre: AdminCentre, created: boolean) => void;
+}) {
+  const [form, setForm] = useState(initial);
+  const [error, setError] = useState("");
+  const isNew = form.mode === "new";
+  const set =
+    (key: keyof CentreForm) =>
+    (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+      const value = event.target.value;
+      setForm((current) => {
+        const next = { ...current, [key]: value };
+        if (key === "id") {
+          next.id = value
+            .toLowerCase()
+            .replace(/[^a-z0-9-]/g, "-")
+            .replace(/-{2,}/g, "-")
+            .slice(0, 40);
+          next.idTouched = true;
+        }
+        if ((key === "name" || key === "city") && isNew && !next.idTouched)
+          next.id = slugify(next.name + " " + next.city.split(/[·,]/)[0]);
+        return next;
+      });
+    };
+  const idFormat =
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(form.id) && form.id.length >= 3;
+  const idTaken = isNew && taken.includes(form.id);
+  const managerChanged =
+    form.managerEmail.trim().toLowerCase() !==
+    (initial.centre?.manager?.email ?? "").toLowerCase();
+
+  const save = useMutation({
+    mutationFn: (input: CentreInput) =>
+      isNew ? createCentre(input) : updateCentre(initial.centre!, input),
+    onSuccess: (centre) => onSaved(centre, isNew),
+    onError: (cause) => setError(errorMessage(cause)),
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const fee = parseNumber(form.fee);
+    const managerEmail = form.managerEmail.trim().toLowerCase();
+    const problem = firstError(
+      !form.name.trim() || !form.city.trim()
+        ? "Indique o nome e a localização"
+        : "",
+      isNew && !idFormat
+        ? "ID inválido · use 3 a 40 caracteres: a-z, 0-9 e hífens"
+        : "",
+      idTaken ? "Este ID já está a ser usado por outro centro" : "",
+      textError("Nome", form.name, IR.centreName),
+      textError("Localização", form.city, IR.centreCity),
+      String(form.fee).trim() === "" || !Number.isFinite(fee) || fee < 0
+        ? "Indique a taxa de inscrição do centro"
+        : "",
+      numberError("Taxa de inscrição", form.fee, IR.enrolmentFee),
+      taxIdError("NUIT", form.taxId, IR.centreTaxId),
+      phoneError("Telefone", form.phone, IR.centrePhone),
+      textError("Email", form.email, IR.centreEmail),
+      textError("Endereço", form.address, IR.centreAddress),
+      isNew && !managerEmail ? "Indique o email do Gestor principal" : "",
+      managerEmail && !EMAIL_PATTERN.test(managerEmail)
+        ? "Email do Gestor principal inválido"
+        : "",
+      textError(
+        "Nome do Gestor principal",
+        form.managerName,
+        IR.invitationName,
+      ),
+    );
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError("");
+    save.mutate({
+      id: form.id,
+      name: form.name,
+      city: form.city,
+      plan: form.plan,
+      address: form.address,
+      tax_id: form.taxId,
+      phone: form.phone,
+      email: form.email,
+      enrolment_fee: fee,
+      status: initial.centre?.status === "archived" ? "archived" : "active",
+      ...(isNew || managerChanged
+        ? { manager_email: managerEmail, manager_name: form.managerName }
+        : {}),
+    });
+  };
+
+  return (
+    <div className="admin-layer" role="presentation">
+      <div className="admin-scrim" onClick={onClose} />
+      <form
+        className="admin-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-centre-title"
+        onSubmit={submit}
+        noValidate
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="admin-centre-title" className="text-lg font-semibold">
+            {isNew ? "Novo centro" : "Editar centro"}
+          </h2>
+          <button
+            type="button"
+            className="admin-link"
+            onClick={onClose}
+            aria-label="Fechar"
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Nome">
+            <input value={form.name} onChange={set("name")} autoFocus />
+          </Field>
+          <Field label="Localização">
+            <input
+              value={form.city}
+              onChange={set("city")}
+              placeholder="Maputo · Sommerschield"
+            />
+          </Field>
+          <Field
+            label="ID do centro"
+            hint={
+              !isNew
+                ? "O ID é permanente e não pode ser alterado."
+                : idTaken
+                  ? "Este ID já está a ser usado por outro centro"
+                  : "Letras minúsculas, números e hífens · não poderá ser alterado"
+            }
+          >
+            <input
+              value={form.id}
+              onChange={set("id")}
+              disabled={!isNew}
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Tipo">
+            <select value={form.plan} onChange={set("plan")}>
+              {CENTRE_PLANS.map((plan) => (
+                <option key={plan}>{plan}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Taxa de inscrição anual (MT)">
+            <input value={form.fee} onChange={set("fee")} inputMode="decimal" />
+          </Field>
+          <Field label="NUIT">
+            <input
+              value={form.taxId}
+              onChange={set("taxId")}
+              inputMode="numeric"
+            />
+          </Field>
+          <Field label="Telefone">
+            <input value={form.phone} onChange={set("phone")} inputMode="tel" />
+          </Field>
+          <Field label="Email">
+            <input value={form.email} onChange={set("email")} type="email" />
+          </Field>
+        </div>
+        <Field label="Endereço">
+          <input value={form.address} onChange={set("address")} />
+        </Field>
+        <fieldset className="admin-fieldset">
+          <legend>Gestor principal</legend>
+          <p className="text-xs text-[#6e6668]">
+            O único utilizador que convida e gere os restantes membros do
+            centro. Sem conta, recebe um convite e fica com o papel ao iniciar
+            sessão com este email.
+            {!isNew && initial.centre?.manager
+              ? " Ao trocar, o gestor actual passa a Secretaria."
+              : ""}
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Email">
+              <input
+                value={form.managerEmail}
+                onChange={set("managerEmail")}
+                type="email"
+                placeholder="gestor@exemplo.co.mz"
+              />
+            </Field>
+            <Field label="Nome (opcional)">
+              <input value={form.managerName} onChange={set("managerName")} />
+            </Field>
+          </div>
+        </fieldset>
+        {error ? <Notice tone="error">{error}</Notice> : null}
+        <div className="flex justify-end gap-2">
+          <SecondaryButton onClick={onClose}>Cancelar</SecondaryButton>
+          <button
+            type="submit"
+            className="admin-btn admin-btn-primary"
+            disabled={save.isPending}
+          >
+            {save.isPending
+              ? "A guardar…"
+              : isNew
+                ? "Criar centro"
+                : "Guardar alterações"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="admin-field">
+      <span>{label}</span>
+      {children}
+      {hint ? <small>{hint}</small> : null}
+    </label>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Audit trail
+// ---------------------------------------------------------------------------
+
+const ACTIONS: Record<string, [label: string, tone: string]> = {
+  create: ["Criação", "ok"],
+  update: ["Alteração", "info"],
+  delete: ["Remoção", "bad"],
+  cancel: ["Anulação", "warn"],
+  pay: ["Pagamento", "ok"],
+  login: ["Sessão", "muted"],
+  export: ["Exportação", "info"],
+  perm: ["Acessos", "bad"],
+};
+
+const MODULES = [
+  "Avaliações",
+  "Centros e acessos",
+  "Cursos e turmas",
+  "Despesas",
+  "Estudantes",
+  "Presenças",
+  "Propinas",
+];
+
+const PAGE = 25;
+
+function AuditTab() {
+  const centres = useQuery({
+    queryKey: ["admin-centres"],
+    queryFn: fetchAdminCentres,
+  });
+  const [filters, setFilters] = useState({
+    q: "",
+    centre: "",
+    action: "",
+    module: "",
+    from: "",
+    to: "",
+  });
+  const [offset, setOffset] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
+  const params = {
+    q: filters.q.trim() || undefined,
+    centre_id: filters.centre || undefined,
+    action: filters.action || undefined,
+    module_label: filters.module || undefined,
+    occurred_from: filters.from || undefined,
+    occurred_to: filters.to || undefined,
+    sort: "-occurred_at",
+    limit: PAGE,
+    offset,
+  };
+  const page = useQuery({
+    queryKey: ["admin-audit", params],
+    queryFn: () => fetchAuditPage(params),
+    placeholderData: keepPreviousData,
+  });
+  const centreName = (id: unknown) => {
+    const centre = centres.data?.find((item) => item.id === id);
+    if (!centre) return String(id ?? "");
+    const city = String(centre.city ?? "").split(" · ")[0];
+    return city ? `${centre.name} · ${city}` : centre.name;
+  };
+  const setFilter =
+    (key: keyof typeof filters) =>
+    (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+      setFilters((current) => ({ ...current, [key]: event.target.value }));
+      setOffset(0);
+    };
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="admin-filters">
+        <input
+          type="search"
+          placeholder="Procurar descrição, utilizador ou IP…"
+          value={filters.q}
+          onChange={setFilter("q")}
+          aria-label="Procurar"
+          maxLength={100}
+        />
+        <select
+          value={filters.centre}
+          onChange={setFilter("centre")}
+          aria-label="Centro"
+        >
+          <option value="">Todos os centros</option>
+          {(centres.data ?? []).map((centre) => (
+            <option key={centre.id} value={centre.id}>
+              {centreName(centre.id)}
+            </option>
+          ))}
+        </select>
+        <select
+          value={filters.action}
+          onChange={setFilter("action")}
+          aria-label="Acção"
+        >
+          <option value="">Todas as acções</option>
+          {Object.entries(ACTIONS).map(([id, [label]]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <select
+          value={filters.module}
+          onChange={setFilter("module")}
+          aria-label="Módulo"
+        >
+          <option value="">Todos os módulos</option>
+          {MODULES.map((module) => (
+            <option key={module}>{module}</option>
+          ))}
+        </select>
+        <input
+          type="date"
+          value={filters.from}
+          onChange={setFilter("from")}
+          aria-label="Desde"
+        />
+        <input
+          type="date"
+          value={filters.to}
+          onChange={setFilter("to")}
+          aria-label="Até"
+        />
+      </div>
+      {page.isError ? (
+        <Notice tone="error">Não foi possível carregar a auditoria.</Notice>
+      ) : (
+        <div className="admin-card p-0">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Utilizador</th>
+                <th>Acção</th>
+                <th>Módulo</th>
+                <th>Centro</th>
+                <th className="w-full">Descrição</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(page.data?.items ?? []).map((event) => {
+                const [label, tone] = ACTIONS[String(event.action)] ?? [
+                  String(event.action ?? "—"),
+                  "muted",
+                ];
+                const expanded = open === event.id;
+                return (
+                  <AuditRow
+                    key={event.id}
+                    expanded={expanded}
+                    onToggle={() => setOpen(expanded ? null : event.id)}
+                    cells={[
+                      dateTime(event.occurred_at),
+                      String(event.user_name ?? "—"),
+                      <span className={"admin-tone admin-tone-" + tone}>
+                        {label}
+                      </span>,
+                      String(event.module_label ?? "—"),
+                      centreName(event.centre_id),
+                      String(event.description ?? ""),
+                    ]}
+                    details={[
+                      ["IP", String(event.ip_address || "—")],
+                      ["Dispositivo", String(event.device_label || "—")],
+                      ["Antes", String(event.value_before || "—")],
+                      ["Depois", String(event.value_after || "—")],
+                    ]}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+          {page.data && !page.data.total ? (
+            <p className="p-6 text-center text-[#6e6668]">
+              Nenhuma operação encontrada com estes filtros.
+            </p>
+          ) : null}
+          <Pager
+            offset={offset}
+            limit={PAGE}
+            total={page.data?.total ?? 0}
+            onOffset={setOffset}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AuditRow({
+  cells,
+  details,
+  expanded,
+  onToggle,
+}: {
+  cells: ReactNode[];
+  details: [string, string][];
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <tr
+        className={"admin-row" + (expanded ? " admin-row-open" : "")}
+        onClick={onToggle}
+        tabIndex={0}
+        aria-expanded={expanded}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onToggle();
+          }
+        }}
+      >
+        {cells.map((cell, index) => (
+          <td key={index} className={index === 5 ? "admin-wrap" : undefined}>
+            {cell}
+          </td>
+        ))}
+      </tr>
+      {expanded ? (
+        <tr className="admin-row-details">
+          <td colSpan={cells.length}>
+            <dl>
+              {details.map(([term, value]) => (
+                <div key={term}>
+                  <dt>{term}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </td>
+        </tr>
+      ) : null}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sign-ins
+// ---------------------------------------------------------------------------
+
+function SignInsTab() {
+  const [offset, setOffset] = useState(0);
+  const params = { sort: "-signed_in_at", limit: PAGE, offset };
+  const page = useQuery({
+    queryKey: ["admin-sign-ins", params],
+    queryFn: () => fetchSignInsPage(params),
+    placeholderData: keepPreviousData,
+  });
+  if (page.isError)
+    return (
+      <Notice tone="error">
+        Não foi possível carregar os inícios de sessão.
+      </Notice>
+    );
+  return (
+    <section className="admin-card p-0">
+      <table className="admin-table">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Utilizador</th>
+            <th>Email</th>
+            <th>Validade do token</th>
+            <th>Estado</th>
+            <th>Impressão digital</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(page.data?.items ?? []).map((item) => {
+            const valid =
+              Date.parse(String(item.token_expires_at)) > Date.now();
+            const fingerprint = String(item.token_fingerprint ?? "");
+            return (
+              <tr key={item.id}>
+                <td>{dateTime(item.signed_in_at)}</td>
+                <td>{String(item.user_name ?? "—")}</td>
+                <td>{String(item.email ?? "—")}</td>
+                <td>{dateTime(item.token_expires_at)}</td>
+                <td>
+                  <span
+                    className={
+                      "admin-tone admin-tone-" + (valid ? "ok" : "muted")
+                    }
+                  >
+                    {valid ? "Válido" : "Expirado"}
+                  </span>
+                </td>
+                <td className="font-mono text-xs" title={fingerprint}>
+                  {fingerprint.slice(0, 16)}…
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {page.data && !page.data.total ? (
+        <p className="p-6 text-center text-[#6e6668]">
+          Ainda não há inícios de sessão.
+        </p>
+      ) : null}
+      <Pager
+        offset={offset}
+        limit={PAGE}
+        total={page.data?.total ?? 0}
+        onOffset={setOffset}
+      />
+    </section>
+  );
+}

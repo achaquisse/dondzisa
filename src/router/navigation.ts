@@ -1,0 +1,397 @@
+import { screenFromPath, screenPaths } from "./paths.ts";
+import type { createMockData } from "../data/mockData.ts";
+
+/** The tuition period the payments screen shows by default. */
+export const DEFAULT_PAY_FROM = "2026-01";
+export const DEFAULT_PAY_TO = "2026-12";
+
+/** Rows per page in lists unless the user picks another size. */
+export const DEFAULT_PAGE_SIZE = 25;
+
+type NavigationState = Record<string, any>;
+type MockData = ReturnType<typeof createMockData>;
+
+const fields = {
+  students: [
+    ["q", "q", ""],
+    ["stuFilter", "status", "all"],
+    ["stuTurma", "class", "all"],
+    ["stuYear", "year", "all"],
+    ["stuFrom", "from", ""],
+    ["stuTo", "to", ""],
+    ["sortDir", "order", "asc"],
+    ["tab", "tab", "resumo"],
+    ["wz", "step", 0],
+    ["enrollSel", "enrollClass", "t4"],
+  ],
+  courses: [
+    ["cdTab", "tab", "turmas"],
+    ["cdTurma", "class", "all"],
+    ["tfSt", "status", "all"],
+    ["tfFrom", "from", "all"],
+    ["tfTo", "to", "all"],
+  ],
+  attendance: [["attDate", "date", ""]],
+  reports: [
+    ["repFrom", "from", ""],
+    ["repTo", "to", ""],
+  ],
+  payments: [
+    ["payTab", "tab", "late"],
+    // Due periods ("YYYY-MM") of the tuition listed.
+    ["pFrom", "from", DEFAULT_PAY_FROM],
+    ["pTo", "to", DEFAULT_PAY_TO],
+    ["pq", "q", ""],
+    ["pCourse", "course", "all"],
+    ["pSort", "sort", "due"],
+    ["pDir", "dir", "asc"],
+    ["pPage", "page", 0],
+    ["pSize", "size", DEFAULT_PAGE_SIZE],
+  ],
+  expenses: [
+    ["xTab", "tab", "month"],
+    ["xMonth", "month", 10],
+    ["xq", "q", ""],
+  ],
+  settings: [
+    ["sUq", "q", ""],
+    ["sUr", "role", "all"],
+    ["sUc", "centre", "cur"],
+    ["sUs", "status", "all"],
+  ],
+};
+
+const tables = {
+  students: ["stu"],
+  courses: ["tur", "cdt", "cds"],
+  attendance: ["att"],
+  grades: ["grd"],
+  expenses: ["xl", "xmp", "xh"],
+};
+
+const reset = {
+  sheet: null,
+  newOpen: false,
+  courseSel: null,
+  tDetail: null,
+  spot: false,
+  sq: "",
+  expOpen: false,
+  turmaOpen: false,
+  enrollOpen: false,
+  certOpen: false,
+  photoOpen: false,
+  editOpen: false,
+  docOpen: null,
+  payModal: null,
+  payModalId: null,
+  cView: null,
+  rcCh: null,
+  rcpt: null,
+  xDet: null,
+  xH: null,
+  xPay: null,
+  xPayId: null,
+  xCan: null,
+  inv: null,
+  uDet: null,
+  pfU: null,
+  tAs: null,
+  tCancel: null,
+  act: null,
+};
+
+const tabValues = {
+  reports: ["fin", "desp", "insc", "desist", "acad"],
+  settings: ["users", "roles", "profs", "catalog", "enrolment"],
+};
+
+const ids = (records, id) => records?.some((record) => record.id === id);
+const number = (value, fallback) =>
+  /^\d+$/.test(value || "") ? Math.min(10000, Number(value)) : fallback;
+
+export function readNavigation(
+  pathname: string,
+  search: string,
+  data: MockData,
+): NavigationState | null {
+  const screen = screenFromPath(pathname);
+  if (!screen) return null;
+  const params = new URLSearchParams(search);
+  const state: NavigationState = {
+    ...reset,
+    screen,
+    sorts: {},
+    pgs: {},
+    xF: {},
+  };
+  for (const [field, key, fallback] of fields[screen] || []) {
+    const value = params.get(key);
+    state[field] =
+      value === null
+        ? fallback
+        : typeof fallback === "number"
+          ? number(value, fallback)
+          : value;
+  }
+  for (const key of tables[screen] || []) {
+    const sort = params.get(`sort.${key}`);
+    if (sort && /^[\w-]+$/.test(sort))
+      state.sorts[key] = {
+        k: sort,
+        dir: params.get(`dir.${key}`) === "desc" ? "desc" : "asc",
+      };
+    const page = params.get(`page.${key}`);
+    const size = params.get(`size.${key}`);
+    if (page !== null || size !== null)
+      state.pgs[key] = {
+        p: number(page, 0),
+        size: number(size, DEFAULT_PAGE_SIZE) || DEFAULT_PAGE_SIZE,
+      };
+  }
+  state.tenant = Math.min(
+    Math.max(number(params.get("tenant"), 0), 0),
+    (data.tenants?.length || 1) - 1,
+  );
+  if (screen === "students") {
+    const student = pathname.slice("/students/".length);
+    if (pathname === "/students/new") state.newOpen = true;
+    else if (student && pathname !== "/students") {
+      if (!ids(data.students, student)) return null;
+      state.sel = student;
+      state.sheet = "student";
+    }
+    if (state.stuTurma !== "all" && !ids(data.turmas, state.stuTurma))
+      state.stuTurma = "all";
+    if (
+      ![
+        "resumo",
+        "pagamentos",
+        "presencas",
+        "avaliacoes",
+        "documentos",
+      ].includes(state.tab)
+    )
+      state.tab = "resumo";
+  }
+  if (screen === "courses") {
+    if (pathname.startsWith("/courses/classes/")) {
+      const id = pathname.slice("/courses/classes/".length);
+      if (!ids([...data.turmas, ...(data.pastTurmas || [])], id)) return null;
+      state.tDetail = id;
+    } else if (pathname !== "/courses") {
+      const id = pathname.slice("/courses/".length);
+      if (!ids(data.courses, id)) return null;
+      state.courseSel = id;
+    }
+    if (!["turmas", "alunos", "testes"].includes(state.cdTab))
+      state.cdTab = "turmas";
+    if (state.cdTurma !== "all" && !ids(data.turmas, state.cdTurma))
+      state.cdTurma = "all";
+  }
+  if (screen === "attendance" || screen === "grades") {
+    const id = pathname.slice(screenPaths[screen].length + 1);
+    if (id && !ids(data.turmas, id)) return null;
+    state[screen === "attendance" ? "attTurma" : "gradeTurma"] = id || "t1";
+  }
+  if (tabValues[screen]) {
+    const tab = pathname.slice(screenPaths[screen].length + 1);
+    if (tab && !tabValues[screen].includes(tab)) return null;
+    state[screen === "reports" ? "repTab" : "setTab"] =
+      tab || tabValues[screen][0];
+  }
+  if (screen === "payments") {
+    if (!["late", "pending", "paid", "cancel", "all"].includes(state.payTab))
+      state.payTab = "late";
+    if (!["due", "student", "amt", "st"].includes(state.pSort))
+      state.pSort = "due";
+    if (!["asc", "desc"].includes(state.pDir)) state.pDir = "asc";
+    if (!ids(data.courses, state.pCourse) && state.pCourse !== "all")
+      state.pCourse = "all";
+    state.pSize = Math.max(1, state.pSize);
+    const period = /^\d{4}-(0[1-9]|1[0-2])$/;
+    if (!period.test(state.pFrom)) state.pFrom = DEFAULT_PAY_FROM;
+    if (!period.test(state.pTo)) state.pTo = DEFAULT_PAY_TO;
+    if (state.pTo < state.pFrom) state.pTo = state.pFrom;
+  }
+  if (screen === "expenses") {
+    if (!["month", "list", "rec", "rep"].includes(state.xTab))
+      state.xTab = "month";
+    state.xMonth = Math.min(12, Math.max(1, state.xMonth));
+    for (const key of [
+      "cat",
+      "from",
+      "to",
+      "min",
+      "max",
+      "meth",
+      "docs",
+      "rec",
+    ])
+      if (params.has(`filter.${key}`))
+        state.xF[key] =
+          key === "docs"
+            ? params.get(`filter.${key}`) === "true"
+            : params.get(`filter.${key}`);
+  }
+  const modal = params.get("modal");
+  const id = params.get("id");
+  if (modal === "search") {
+    state.spot = true;
+    state.sq = params.get("search") || "";
+  }
+  if (modal === "new-class" && screen === "courses") state.turmaOpen = true;
+  if (modal === "new-expense" && screen === "expenses") state.expOpen = true;
+  if (state.sheet === "student") {
+    if (modal === "enroll") state.enrollOpen = true;
+    if (modal === "certificate") state.certOpen = true;
+    if (modal === "photo") state.photoOpen = true;
+    if (modal === "edit") state.editOpen = true;
+    if (modal === "document")
+      state.docOpen = {
+        mode: params.get("mode") || "add",
+        ...(id ? { id } : {}),
+      };
+  }
+  if (screen === "payments") {
+    if (modal === "charge" && id) state.cView = id;
+    if (modal === "receipt" && id) state.rcCh = id;
+    if (modal === "pay" && id) state.payModalId = id;
+  }
+  if (screen === "expenses") {
+    if (modal === "expense" && id) state.xDet = id;
+    if (modal === "history" && id)
+      state.xH = { type: params.get("type") === "rec" ? "rec" : "cat", id };
+    if (modal === "cancel-expense" && id)
+      state.xCan = { id, reason: "Serviço não prestado", note: "" };
+    if (modal === "pay-expense" && id) state.xPayId = id;
+    if (
+      params.get("parent") === "expense" &&
+      id &&
+      (state.xCan || state.xPayId)
+    )
+      state.xDet = id;
+  }
+  if (modal === "profile" && id) state.pfU = id;
+  if (screen === "courses" && modal === "cancel-class" && ids(data.turmas, id))
+    state.tCancel = id;
+  if (screen === "settings") {
+    if (modal === "user" && id) state.uDet = id;
+    if (modal === "invite" || modal === "create-user")
+      state.inv = {
+        mode: modal === "invite" ? "invite" : "create",
+        email: "",
+        name: "",
+        phone: "",
+        role: "professor",
+        cens: {},
+        turmas: {},
+      };
+  }
+  return state;
+}
+
+export function writeNavigation(state: NavigationState): string {
+  const screen =
+    state.newOpen || state.sheet === "student"
+      ? "students"
+      : state.tDetail
+        ? "courses"
+        : screenPaths[state.screen]
+          ? state.screen
+          : "dash";
+  let pathname = screenPaths[screen];
+  const params = new URLSearchParams();
+  if (screen === "students") {
+    if (state.newOpen) pathname += "/new";
+    else if (state.sheet === "student" && state.sel)
+      pathname += `/${encodeURIComponent(state.sel)}`;
+  }
+  if (screen === "courses") {
+    if (state.tDetail)
+      pathname += `/classes/${encodeURIComponent(state.tDetail)}`;
+    else if (state.courseSel)
+      pathname += `/${encodeURIComponent(state.courseSel)}`;
+  }
+  if (screen === "attendance" && state.attTurma && state.attTurma !== "t1")
+    pathname += `/${encodeURIComponent(state.attTurma)}`;
+  if (screen === "grades" && state.gradeTurma && state.gradeTurma !== "t1")
+    pathname += `/${encodeURIComponent(state.gradeTurma)}`;
+  if (tabValues[screen]) {
+    const tab = state[screen === "reports" ? "repTab" : "setTab"];
+    if (tab && tab !== tabValues[screen][0])
+      pathname += `/${encodeURIComponent(tab)}`;
+  }
+  for (const [field, key, fallback] of fields[screen] || []) {
+    if (state[field] != null && state[field] !== fallback)
+      params.set(key, String(state[field]));
+  }
+  for (const key of tables[screen] || []) {
+    const sort = state.sorts?.[key];
+    const page = state.pgs?.[key];
+    if (sort?.k) {
+      params.set(`sort.${key}`, sort.k);
+      if (sort.dir === "desc") params.set(`dir.${key}`, "desc");
+    }
+    if (page?.p) params.set(`page.${key}`, String(page.p));
+    if (page?.size && page.size !== DEFAULT_PAGE_SIZE)
+      params.set(`size.${key}`, String(page.size));
+  }
+  if (state.tenant) params.set("tenant", String(state.tenant));
+  if (screen === "expenses")
+    for (const [key, value] of Object.entries(state.xF || {}))
+      if (value && value !== "all") params.set(`filter.${key}`, String(value));
+  const modal = (name: string, id?: string) => {
+    params.set("modal", name);
+    if (id) params.set("id", String(id));
+  };
+  if (state.spot) {
+    modal("search");
+    if (state.sq) params.set("search", state.sq);
+  } else if (screen === "students" && state.sheet === "student") {
+    if (state.enrollOpen) modal("enroll");
+    else if (state.certOpen) modal("certificate");
+    else if (state.photoOpen) modal("photo");
+    else if (state.editOpen) modal("edit");
+    else if (state.docOpen) {
+      modal("document", state.docOpen.id);
+      params.set("mode", state.docOpen.mode);
+    }
+  } else if (screen === "courses" && state.turmaOpen) modal("new-class");
+  else if (screen === "courses" && state.tCancel)
+    modal("cancel-class", state.tCancel);
+  else if (screen === "expenses") {
+    if (state.expOpen) modal("new-expense");
+    else if (state.xPay || state.xPayId)
+      modal("pay-expense", state.xPay?.id || state.xPayId);
+    else if (state.xCan) modal("cancel-expense", state.xCan.id);
+    else if (state.xDet) modal("expense", state.xDet);
+    else if (state.xH) {
+      modal("history", state.xH.id);
+      params.set("type", state.xH.type);
+    }
+  } else if (screen === "settings") {
+    if (state.uDet) modal("user", state.uDet);
+    else if (state.inv)
+      modal(state.inv.mode === "create" ? "create-user" : "invite");
+    else if (state.pfU) modal("profile", state.pfU);
+  } else if (screen === "payments") {
+    if (state.payModal || state.payModalId)
+      modal("pay", state.payModal?.k || state.payModalId);
+    else if (state.cView) modal("charge", state.cView);
+    else if (state.rcCh) modal("receipt", state.rcCh);
+  }
+  if (screen === "expenses" && state.xDet && (state.xPay || state.xCan))
+    params.set("parent", "expense");
+  if (!params.has("modal") && state.pfU) modal("profile", state.pfU);
+  return pathname + (params.size ? `?${params}` : "");
+}
+
+export function shouldReplaceNavigation(previousState, state) {
+  return (
+    previousState.screen === state.screen &&
+    ["q", "pq", "xq", "sUq", "sq"].some(
+      (key) => previousState[key] !== state[key],
+    )
+  );
+}

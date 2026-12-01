@@ -1,0 +1,25 @@
+{
+  "name": "omniscience-management-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "test": "codeceptjs run --features --grep @known-defect --invert",
+    "test:all": "codeceptjs run --features",
+    "test:smoke": "codeceptjs run --features --grep @smoke",
+    "test:defects": "codeceptjs run --features --grep @known-defect",
+    "test:flows": "codeceptjs run --features --grep \"^(?!.*@known-defect).*@TC-FLOW-\"",
+    "test:flows:all": "codeceptjs run --features --grep \"@TC-FLOW-\"",
+    "test:headed": "HEADLESS=false codeceptjs run --features --grep @known-defect --invert",
+    "test:steps": "codeceptjs run --features --steps --grep @known-defect --invert",
+    "dry-run": "codeceptjs dry-run --features",
+    "gherkin:steps": "codeceptjs gherkin:steps",
+    "gherkin:snippets": "codeceptjs gherkin:snippets"
+  },
+  "devDependencies": {
+    "@codeceptjs/configure": "^4.0.0-beta.4",
+    "@codeceptjs/helper": "^2.0.4",
+    "codeceptjs": "^4.2.0",
+    "playwright": "^1.63.0"
+  },
+  "type": "module"
+}
