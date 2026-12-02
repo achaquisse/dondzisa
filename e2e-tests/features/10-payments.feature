@@ -6,34 +6,36 @@ Feature: Tuition fee payments
 
   Background:
     Given I am signed in as "secretária"
-    And I am on the "Propinas" screen
+    And I am on the "Mensalidades" screen
 
   @smoke @TC-PAY-001
   Scenario: Register an overdue payment and issue a receipt
-    Then the payments tab "Em atraso" should show 12
+    # Default period: the whole of 2026 (tuition follows each class period).
+    Then the payments tab "Em atraso" should show 14
     When I pay the first overdue fee of "Abdul Gafur Omar Amade"
     Then I should see the notification "Pagamento registado · Recibo Nº"
     And I should see the receipt for "Abdul Gafur Omar Amade" paid
     When I close the receipt
-    Then the payments tab "Em atraso" should show 11
-    And the payments tab "Pagas" should show 35
+    Then the payments tab "Em atraso" should show 13
+    And the payments tab "Pagas" should show 44
 
   @TC-PAY-002
   Scenario: Closing the payment dialog without confirming changes nothing
     When I open the payment dialog for the first overdue fee
     And I close the dialog
-    Then the payments tab "Em atraso" should show 12
+    Then the payments tab "Em atraso" should show 14
 
   @TC-PAY-003
   Scenario: Searching fees by student name
     When I search fees for "Abdul"
     Then the URL should contain "q=Abdul"
-    And I should see 2 fees to pay
+    # "Todas" is the default tab: 2 overdue and 3 coming fees.
+    And I should see 5 fees to pay
 
   @TC-PAY-004
   Scenario: Search without matches shows an empty state
     When I search fees for "zzzz-no-match"
-    Then I should see the text "Nenhuma propina encontrada para estes filtros."
+    Then I should see the text "Nenhuma mensalidade encontrada para estes filtros."
 
   @TC-PAY-005
   Scenario Outline: Fee status tabs (<tab>)
@@ -41,14 +43,13 @@ Feature: Tuition fee payments
     Then the URL should contain "<param>"
 
     Examples:
-      | tab      | param       |
-      | A vencer | tab=pending |
-      | Pagas    | tab=paid    |
-      | Todas    | tab=all     |
+      | tab       | param       |
+      | Em atraso | tab=late    |
+      | A vencer  | tab=pending |
+      | Pagas     | tab=paid    |
 
-  @known-defect @TC-PAY-006
+  @TC-PAY-006
   Scenario: Escape closes the payment receipt
-    # Escape closes the payment dialog but the receipt stays open (URL keeps modal=receipt).
     When I pay the first overdue fee of "Abdul Gafur Omar Amade"
     And I should see the receipt for "Abdul Gafur Omar Amade" paid
     And I press the key "Escape"

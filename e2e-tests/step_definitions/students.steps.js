@@ -60,7 +60,10 @@ Then("I should see the student profile of {string}", (name) => {
 });
 
 Then("I should see the profile tabs:", (table) => {
-  for (const [tab] of table.parse().raw()) I.seeButtonExactly(tab.trim());
+  // "Pagamentos" carries the paid/total tuition count, e.g. "Pagamentos (3/4)".
+  for (const [tab] of table.parse().raw())
+    if (tab.trim() === "Pagamentos") I.seeButtonMatching("^Pagamentos \\(\\d+/\\d+\\)$");
+    else I.seeButtonExactly(tab.trim());
 });
 
 When("I open the new student wizard", () => {
@@ -81,6 +84,19 @@ When("I pick the existing student {string}", (name) => {
 
 When("I confirm the enrolment", () => {
   enrolmentWizard.confirmRenewal();
+});
+
+When("I start a new class enrolment from the student profile", () => {
+  I.click('[data-testid="student-actions"]');
+  I.click('[data-testid="action-enroll"]');
+});
+
+When("I confirm the class enrolment", () => {
+  I.clickButtonMatching("^Confirmar inscrição");
+});
+
+When("I pick the class option {string}", (classId) => {
+  I.click(`[data-testid="class-option-${classId}"]`);
 });
 
 When("I renew the enrolment from the student profile", () => {

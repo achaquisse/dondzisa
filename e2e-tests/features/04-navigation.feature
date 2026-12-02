@@ -14,7 +14,7 @@ Feature: Navigation and deep links
 
     Examples:
       | item         |
-      | Inscrições   |
+      | Estudantes   |
       | Mensalidades |
       | Presenças    |
       | Avaliações   |
@@ -22,13 +22,12 @@ Feature: Navigation and deep links
       | Despesas     |
       | Relatórios   |
       | Definições   |
-      | Início       |
 
   @TC-NAV-008
   Scenario: Fees are a tab of the reports module
     When I click "Relatórios" in the sidebar
-    And I open the report tab "Propinas"
-    Then I should be on the "Propinas" screen
+    And I open the report tab "Mensalidades"
+    Then I should be on the "Mensalidades" screen
     When I open the report tab "Facturação"
     Then I should be on the "Relatórios" screen
 
@@ -44,7 +43,7 @@ Feature: Navigation and deep links
 
   @TC-NAV-003
   Scenario: Browser back and forward buttons follow the navigation history
-    When I click "Inscrições" in the sidebar
+    When I click "Estudantes" in the sidebar
     And I click "Despesas" in the sidebar
     And I go back in the browser
     Then I should be on the "Estudantes" screen
@@ -68,13 +67,13 @@ Feature: Navigation and deep links
   @TC-NAV-006
   Scenario: Home module tile opens the monthly fees
     When I click the dashboard card "Mensalidades"
-    Then I should be on the "Propinas" screen
+    Then I should be on the "Mensalidades" screen
 
   @known-defect @TC-NAV-007
   Scenario: Pressing Back right after navigating returns to the previous screen
     # When Back is pressed less than ~1s after a sidebar navigation, the app rewrites the URL to the
     # screen it was showing (URL sync in componentDidUpdate), so the Back press is lost.
-    When I click "Inscrições" in the sidebar
+    When I click "Estudantes" in the sidebar
     And I click "Despesas" in the sidebar
     And I immediately go back in the browser
     Then I should be on the "Estudantes" screen

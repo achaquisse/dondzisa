@@ -14,16 +14,17 @@ import { attendanceKey, attendanceRate } from "../data/listViews.ts";
 import type { Logic } from "../logic.ts";
 
 /**
- * Attendance screen: the session register, its navigation and reports.
+ * Attendance of a class (Turmas → turma → Presenças): the session register,
+ * its navigation and reports.
  *
- * Called by Logic.renderVals only while this part of the app is visible;
- * `ctx` carries the shared values it reads from the base view model.
+ * `ctx.at` is the class; `ctx.canEdit` whether the user marks attendance
+ * (Gestor principal and Professor, in classes that were not cancelled).
  */
 export function attendanceView(this: Logic, ctx: Record<string, any>) {
-  const { D, S, at } = ctx;
+  const { D, S, at, canEdit } = ctx;
 
   const attStu = D.students.filter(
-    (x) => x.turmas.includes(S.attTurma) && x.status !== "drop",
+    (x) => x.turmas.includes(at.id) && x.status !== "drop",
   );
   const attToday = todayInMaputo();
   const attDate = isIsoDate(S.attDate)
@@ -33,14 +34,18 @@ export function attendanceView(this: Logic, ctx: Record<string, any>) {
   const attKey = (studentId) => attendanceKey(attDate, at.id, studentId);
   const getAtt = (x) => S.att?.[attKey(x.id)] ?? null;
   const AO = ATTENDANCE_OPTIONS;
+  const readOnly = () =>
+    this.say("Sem permissão para marcar presenças nesta turma");
   const setMark = (studentId, status) =>
-    this.setState((st) => {
-      const att = { ...(st.att || {}) };
-      const key = attendanceKey(attDate, at.id, studentId);
-      if (status === null || att[key] === status) delete att[key];
-      else att[key] = status;
-      return { att };
-    });
+    !canEdit
+      ? readOnly()
+      : this.setState((st) => {
+          const att = { ...(st.att || {}) };
+          const key = attendanceKey(attDate, at.id, studentId);
+          if (status === null || att[key] === status) delete att[key];
+          else att[key] = status;
+          return { att };
+        });
   const attRows = attStu.map((x) => {
     const cur = getAtt(x),
       a = this.av(x.name),
@@ -94,7 +99,7 @@ export function attendanceView(this: Logic, ctx: Record<string, any>) {
   const attP = attStu.length
     ? this.remotePager(
         "att",
-        "/classes/" + encodeURIComponent(S.attTurma) + "/students",
+        "/classes/" + encodeURIComponent(at.id) + "/students",
         {
           date: attDate,
           sort: this.sortParam(
@@ -127,6 +132,7 @@ export function attendanceView(this: Logic, ctx: Record<string, any>) {
       longDateLabel(attDate) +
       (attSessionNo ? " · Aula nº " + attSessionNo : " · Sem aula neste dia"),
     attDateV: attDate,
+    attDateMin: at.sd || "",
     attDateMax: attToday,
     attIsToday: attDate === defaultSessionDate(at, attToday),
     attPrevOk: !!attPrev,
@@ -136,18 +142,27 @@ export function attendanceView(this: Logic, ctx: Record<string, any>) {
     attGoToday: () =>
       this.setState({ attDate: defaultSessionDate(at, attToday) }),
     attUnmarked: unmarkedCount,
+    attCanEdit: !!canEdit,
     allPresent: () =>
-      this.setState((st) => {
-        const att = { ...(st.att || {}) };
-        attStu.forEach((x) => (att[attendanceKey(attDate, at.id, x.id)] = "P"));
-        return { att };
-      }),
+      !canEdit
+        ? readOnly()
+        : this.setState((st) => {
+            const att = { ...(st.att || {}) };
+            attStu.forEach(
+              (x) => (att[attendanceKey(attDate, at.id, x.id)] = "P"),
+            );
+            return { att };
+          }),
     clearAttendance: () =>
-      this.setState((st) => {
-        const att = { ...(st.att || {}) };
-        attStu.forEach((x) => delete att[attendanceKey(attDate, at.id, x.id)]);
-        return { att };
-      }),
+      !canEdit
+        ? readOnly()
+        : this.setState((st) => {
+            const att = { ...(st.att || {}) };
+            attStu.forEach(
+              (x) => delete att[attendanceKey(attDate, at.id, x.id)],
+            );
+            return { att };
+          }),
     attReport,
   };
 }

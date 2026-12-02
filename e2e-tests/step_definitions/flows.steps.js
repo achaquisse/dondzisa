@@ -32,8 +32,8 @@ Given("today is {string}", (date) => {
 
 // ---------------------------------------------------------------- centre and access
 
-When("I create the centre {string} in {string} with an annual enrolment fee of {int} MT", (name, place, fee) => {
-  settingsPage.createCentre({ name, place, nuit: flow.centre.nuit, fee, managerEmail: scenario.user.email });
+When("I create the centre {string} in {string}", (name, place) => {
+  settingsPage.createCentre({ name, place, nuit: flow.centre.nuit, managerEmail: scenario.user.email });
 });
 
 Then("the centre {string} should show {string}", async (name, text) => {
@@ -97,12 +97,14 @@ Given("{string} manages the new centre {string}", (persona, name) => {
   scenario.user = userFor(persona);
   I.signInAs(persona);
   switchToFlowCentre();
+  settingsPage.setEnrolmentFee(flow.centre.fee);
 });
 
 Given("I manage the new centre {string}", (name) => {
   assert.equal(name, flow.centre.name);
   createFlowCentre();
   switchToFlowCentre();
+  settingsPage.setEnrolmentFee(flow.centre.fee);
 });
 
 // ---------------------------------------------------------------- courses, rooms and classes
@@ -225,7 +227,7 @@ Given("the student of the academic flow is enrolled in its class", () => {
 When("I open the fees of {string}", (student) => {
   I.waitForSaved();
   I.openPath(`/payments?tab=all&q=${encodeURIComponent(student)}`);
-  I.seeHeading("Propinas");
+  I.seeHeading("Mensalidades");
 });
 
 Then("the monthly fees of {string} should be {string}", async (student, expected) => {

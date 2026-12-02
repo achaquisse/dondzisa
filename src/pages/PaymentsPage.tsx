@@ -42,58 +42,34 @@ export function PaymentsPage({ v }) {
             "display:flex;align-items:center;gap:7px;font-size:11px;color:#6E6668;flex-wrap:wrap",
           )}
         >
-          <span>{translateUi("De")}</span>
-          <div style={css("position:relative")}>
-            <select
-              className="om-0be8bb7cf3"
+          <label style={css("display:inline-flex;align-items:center;gap:7px")}>
+            {translateUi("De")}
+            <input
+              type="date"
               value={v.pFromV}
+              max={v.pToV}
               onChange={v.onPFrom}
+              aria-label={translateUi("Vencimento desde")}
+              data-testid="pay-from"
               style={css(
-                "appearance:none;-webkit-appearance:none;height:35px;border:1px solid #E3DCDE;background:#fff;border-radius:999px;padding:0 30px 0 12px;cursor:pointer;font:inherit;font-size:11px;transition:all .18s ease",
+                "height:35px;border:1px solid #E3DCDE;background:#fff;border-radius:999px;padding:0 12px;cursor:pointer;font:inherit;font-size:11px;color:#1F1A1C;transition:all .18s ease",
               )}
-            >
-              {(v.payMonths || []).map((m, $index) => {
-                return (
-                  <option key={$index} value={m.v}>
-                    {display(m.label)}
-                  </option>
-                );
-              })}
-            </select>
-            <span
-              style={css(
-                "position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none;font-family:'Material Symbols Rounded';font-size:16px;color:#6E6668",
-              )}
-            >
-              {translateUi("expand_more")}
-            </span>
-          </div>
-          <span>{translateUi("até")}</span>
-          <div style={css("position:relative")}>
-            <select
-              className="om-0be8bb7cf3"
+            />
+          </label>
+          <label style={css("display:inline-flex;align-items:center;gap:7px")}>
+            {translateUi("até")}
+            <input
+              type="date"
               value={v.pToV}
+              min={v.pFromV}
               onChange={v.onPTo}
+              aria-label={translateUi("Vencimento até")}
+              data-testid="pay-to"
               style={css(
-                "appearance:none;-webkit-appearance:none;height:35px;border:1px solid #E3DCDE;background:#fff;border-radius:999px;padding:0 30px 0 12px;cursor:pointer;font:inherit;font-size:11px;transition:all .18s ease",
+                "height:35px;border:1px solid #E3DCDE;background:#fff;border-radius:999px;padding:0 12px;cursor:pointer;font:inherit;font-size:11px;color:#1F1A1C;transition:all .18s ease",
               )}
-            >
-              {(v.payMonths || []).map((m, $index) => {
-                return (
-                  <option key={$index} value={m.v}>
-                    {display(m.label)}
-                  </option>
-                );
-              })}
-            </select>
-            <span
-              style={css(
-                "position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none;font-family:'Material Symbols Rounded';font-size:16px;color:#6E6668",
-              )}
-            >
-              {translateUi("expand_more")}
-            </span>
-          </div>
+            />
+          </label>
         </div>
       </div>
       <div
@@ -178,22 +154,6 @@ export function PaymentsPage({ v }) {
               {translateUi("download")}
             </span>
             {translateUi("Exportar")}
-          </button>
-          <button
-            className="om-e485a83b03 om-121e9873ad"
-            onClick={v.smsAll}
-            style={css(
-              "background:#FDECEF;color:#B50F35;border:0;border-radius:999px;padding:7px 12px;cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-            )}
-          >
-            <span
-              style={css(
-                "font-family:'Material Symbols Rounded';font-size:16px",
-              )}
-            >
-              {translateUi("sms")}
-            </span>
-            {translateUi("Lembrete aos em atraso")}
           </button>
         </div>
         <div
@@ -462,42 +422,8 @@ export function PaymentsPage({ v }) {
                       "display:flex;justify-content:flex-end;align-items:center;gap:2px",
                     )}
                   >
-                    {c.isLate ? (
-                      <button
-                        className="om-e899c3875b"
-                        onClick={c.onSms}
-                        title={translateUi("Enviar lembrete")}
-                        style={css(
-                          "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
-                        )}
-                      >
-                        <span
-                          style={css(
-                            "font-family:'Material Symbols Rounded';font-size:17px",
-                          )}
-                        >
-                          {translateUi("sms")}
-                        </span>
-                      </button>
-                    ) : null}
                     {c.canCancelCh ? (
                       <>
-                        <button
-                          className="om-ec4fb52db1"
-                          onClick={c.onWaive}
-                          title={translateUi("Anular propina")}
-                          style={css(
-                            "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
-                          )}
-                        >
-                          <span
-                            style={css(
-                              "font-family:'Material Symbols Rounded';font-size:17px",
-                            )}
-                          >
-                            {translateUi("block")}
-                          </span>
-                        </button>
                         <button
                           className="om-f2f98c58d1 om-121e9873ad"
                           onClick={c.onPay}
@@ -603,7 +529,9 @@ export function PaymentsPage({ v }) {
                 >
                   {translateUi("receipt_long")}
                 </span>
-                {translateUi("Nenhuma propina encontrada para estes filtros.")}
+                {translateUi(
+                  "Nenhuma mensalidade encontrada para estes filtros.",
+                )}
               </div>
             ) : null}
           </div>

@@ -24,14 +24,6 @@ const CoursesPage = lazyPage(
   () => import("../pages/CoursesPage.tsx"),
   "CoursesPage",
 );
-const AttendancePage = lazyPage(
-  () => import("../pages/AttendancePage.tsx"),
-  "AttendancePage",
-);
-const GradesPage = lazyPage(
-  () => import("../pages/GradesPage.tsx"),
-  "GradesPage",
-);
 const PaymentsPage = lazyPage(
   () => import("../pages/PaymentsPage.tsx"),
   "PaymentsPage",
@@ -57,10 +49,11 @@ const routes: [path: string, Page: ComponentType<PageProps>][] = [
   ["/courses", CoursesPage],
   ["/courses/:courseId", CoursesPage],
   ["/courses/classes/:classId", CoursesPage],
-  ["/attendance", AttendancePage],
-  ["/attendance/:classId", AttendancePage],
-  ["/grades", GradesPage],
-  ["/grades/:classId", GradesPage],
+  // Older links: attendance and grades are now separators of the class.
+  ["/attendance", CoursesPage],
+  ["/attendance/:classId", CoursesPage],
+  ["/grades", CoursesPage],
+  ["/grades/:classId", CoursesPage],
   ["/payments", PaymentsPage],
   ["/expenses", ExpensesPage],
   ["/reports", ReportsPage],

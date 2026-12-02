@@ -25,7 +25,7 @@ test("one tuition per month of the class period, due on the centre's day", () =>
     "2026-10",
   ]);
   assert.equal(months[0].due, "2026-07-05");
-  assert.equal(months[0].label, "Propina de Julho 2026");
+  assert.equal(months[0].label, "Mensalidade de Julho 2026");
   const later = tuitionMonths({ sd: "2026-07-01", ed: "2026-08-30" }, null, {
     ...rules,
     dueDay: 10,

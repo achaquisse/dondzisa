@@ -133,31 +133,47 @@ class UiHelper extends Helper {
     await this.page.getByRole("alert").filter({ hasText: text }).first().waitFor({ state: "visible" });
   }
 
-  /** The module menu ("Módulos" in the top bar) only exists while open. */
-  async openModuleMenu() {
+  /**
+   * The main menu: the modules that fit in the top bar, then "Mais" with the
+   * rest. Returns the labels of every module, in order.
+   */
+  async moduleLabels() {
     const nav = this.page.getByRole("navigation", { name: "Menu principal" });
-    if (!(await nav.isVisible())) await this.page.locator(".topnav-modules").click();
     await nav.waitFor({ state: "visible" });
-    return nav;
+    // Strip the icon ligature before the label and the alert count after it.
+    const clean = (labels) =>
+      labels.map((label) =>
+        label
+          .replace(/^[a-z_]+\s*/, "")
+          .replace(/\s*\d+\+?$/, "")
+          .trim(),
+      );
+    const shown = clean(await nav.locator("> button.topnav-tab").allInnerTexts());
+    const more = nav.locator(".topnav-more");
+    if (!(await more.count())) return shown;
+    await more.click();
+    const rest = clean(await nav.locator(".topnav-menu-more button").allInnerTexts());
+    // Close the menu again by clicking outside it.
+    await this.page.locator(".topnav-scrim").first().click();
+    return [...shown, ...rest];
   }
 
   async seeSidebarItems(expected) {
-    const nav = await this.openModuleMenu();
-    // Strip the icon ligature before the label and the alert count after it.
-    const labels = (await nav.getByRole("button").allInnerTexts()).map((label) =>
-      label
-        .replace(/^[a-z_]+\s*/, "")
-        .replace(/\s*\d+\+?$/, "")
-        .trim(),
-    );
-    // Close the menu again by clicking outside it.
-    await this.page.locator(".topnav-scrim").first().click();
-    assert.deepEqual(labels, expected);
+    assert.deepEqual(await this.moduleLabels(), expected);
   }
 
   async clickSidebarItem(label) {
-    const nav = await this.openModuleMenu();
-    await nav.getByRole("button", { name: label }).click();
+    // The dashboard ("Início") is reached through the brand.
+    if (label === "Início") return this.page.locator(".topnav-brand").click();
+    const nav = this.page.getByRole("navigation", { name: "Menu principal" });
+    await nav.waitFor({ state: "visible" });
+    const inline = nav.locator("> button.topnav-tab").filter({ hasText: label });
+    if (await inline.count()) return inline.first().click();
+    await nav.locator(".topnav-more").click();
+    await nav
+      .locator(".topnav-menu-more")
+      .getByRole("button", { name: label })
+      .click();
   }
 
   async fillByPlaceholder(placeholder, value) {
@@ -347,11 +363,11 @@ class UiHelper extends Helper {
     return this.page.locator(`main div:has(> button:has-text("${student}"))`);
   }
 
-  /** "Propina de Outubro" descriptions listed for `student` on the fees screen. */
+  /** "Mensalidade de Outubro" descriptions listed for `student` on the fees screen. */
   async grabFeeDescriptions(student) {
     await this.feeRows(student).first().waitFor({ state: "visible" });
     const texts = await this.feeRows(student).allInnerTexts();
-    return texts.map((text) => text.match(/Propina de \S+/)?.[0]).filter(Boolean);
+    return texts.map((text) => text.match(/Mensalidade de \S+/)?.[0]).filter(Boolean);
   }
 
   async grabFeeRowTexts(student) {

@@ -150,6 +150,11 @@ export const SCHEMA_RULES: Record<string, Record<string, FieldRule>> = {
     duration_months: integer(1, 60),
     levels_label: text(0, 160),
     icon: text(0, 40, { pattern: "^[a-z0-9_]*$" }),
+    // Assessment plan (see data/assessment.ts).
+    "assessment.types[].id": text(1, 40, { pattern: "^[\\w-]+$" }),
+    "assessment.types[].name": text(2, 60),
+    "assessment.types[].count": integer(1, 10),
+    "assessment.examWeight": integer(0, 100),
   },
   Room: {
     id,
@@ -283,7 +288,12 @@ export const SCHEMA_RULES: Record<string, Record<string, FieldRule>> = {
     id: text(2, 80),
     status: oneOf(["P", "F", "A", "J"]),
   },
-  GradeEntry: { id: text(2, 80) },
+  GradeEntry: {
+    id: text(2, 80),
+    "scores{}": { type: "number", minimum: 0, maximum: 20 },
+    "certificate.no": text(6, 20, { pattern: "^\\d{4}/\\d+$" }),
+    "certificate.date": date,
+  },
   PaidCharge: { id: text(1, 60) },
   ChargeReceipt: {
     id: text(1, 60),
@@ -335,10 +345,35 @@ export const SCHEMA_RULES: Record<string, Record<string, FieldRule>> = {
     receipt_email_from: text(0, 254),
     receipt_whatsapp_from: text(0, 20),
     receipt_recipient: oneOf(["guardian", "student", "both"]),
+    receipt_issuer_name: text(0, 120),
+    receipt_issuer_address: text(0, 160),
+    receipt_issuer_city: text(0, 80),
+    receipt_issuer_phone: phone,
+    receipt_issuer_email: optionalEmail,
+    receipt_issuer_tax_id: text(0, 20),
+    receipt_footer: text(0, 240),
+    // A small PNG or JPEG (resized when uploaded), as a data URL.
+    receipt_logo: text(0, 300_000, {
+      pattern: "^$|^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$",
+    }),
     tuition_due_day: integer(1, 28),
     tuition_cutoff_day: integer(1, 31),
     fine_percent: { type: "number", minimum: 0, maximum: 100 },
     fine_after_days: integer(0, 365),
+    enrolment_fee: amount(0, 100_000),
+    // Course certificates (see data/certificate.ts).
+    cert_layout: oneOf(["classico", "moderno", "minimalista"]),
+    cert_title: text(0, 80),
+    cert_text: text(0, 600),
+    cert_accent: text(7, 7, { pattern: "^#[0-9A-Fa-f]{6}$" }),
+    cert_signer1_name: text(0, 80),
+    cert_signer1_role: text(0, 80),
+    cert_signer2_name: text(0, 80),
+    cert_signer2_role: text(0, 80),
+    cert_footer: text(0, 240),
+    cert_logo: text(0, 300_000, {
+      pattern: "^$|^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$",
+    }),
   },
 };
 

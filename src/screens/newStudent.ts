@@ -1,4 +1,11 @@
-import { ADULT_AGE, LIMITS, ageOn, localTodayIso } from "../data/inputRules.ts";
+import {
+  NATURALITY_GROUPS,
+  STUDENT_CONTACT_KEYS,
+  STUDENT_GUARDIAN_KEYS,
+  STUDENT_PERSONAL_KEYS,
+  studentAge,
+  studentField,
+} from "./studentFields.ts";
 import { documentSides } from "../data/documentScan.ts";
 import { isEnrolledFor, isoDayLabel } from "../data/enrolmentYears.ts";
 import type { Logic } from "../logic.ts";
@@ -16,92 +23,29 @@ export function newStudentView(this: Logic, ctx: Record<string, any>) {
   // new student
   const F = S.form,
     ocrKeys = S.ocrKeys || [];
-  const FORM_MAX = {
-    first: LIMITS.studentNamePart,
-    last: LIMITS.studentNamePart,
-    gender: 9,
-    birth: 10,
-    bi: LIMITS.identityDocument,
-    biValid: 10,
-    birthplace: LIMITS.centreCity,
-    phone: LIMITS.studentPhone,
-    email: LIMITS.studentEmail,
-    address: LIMITS.studentAddress,
-    gName: LIMITS.userName,
-    gRel: 40,
-    gPhone: LIMITS.studentPhone,
-  };
-  const FORM_TYPE = { phone: "tel", gPhone: "tel", email: "email" };
-  // Contact fields show where the centre will reach the student.
-  const FORM_ICON = { phone: "whatsapp", gPhone: "whatsapp", email: "mail" };
-  const mkF = (key, label, ph) => {
+  const mkF = (key) => {
     const o = S.ocr === 2 && ocrKeys.includes(key);
     return {
-      label,
-      ph,
-      max: FORM_MAX[key],
-      type: FORM_TYPE[key] || "text",
-      icon: FORM_ICON[key] || "",
-      value: F[key] || "",
+      ...studentField(key, F[key], (e) => {
+        const v = e.target.value;
+        this.setState((st) => ({ form: { ...st.form, [key]: v } }));
+      }),
       ocr: o,
       bg: o ? "#FFF8E8" : "#F7F4F5",
       bd: o ? "#F5D27A" : "#ECE7E8",
-      onChange: (e) => {
-        const v = e.target.value;
-        this.setState((st) => ({ form: { ...st.form, [key]: v } }));
-      },
     };
   };
-  const fPersonal = [
-    ["first", "Nomes", "Ex.: Ana Maria"],
-    ["last", "Apelido", "Ex.: Macamo"],
-    ["gender", "Género", "Feminino / Masculino"],
-    ["birth", "Data de nascimento", "dd/mm/aaaa"],
-    ["bi", "Nº do BI", "000000000000A"],
-    ["biValid", "Validade do BI", "dd/mm/aaaa"],
-    ["birthplace", "Naturalidade", "Cidade, Província"],
-  ].map(([key, label, placeholder]) => mkF(key, label, placeholder));
-  const fContact = [
-      ["phone", "Telefone", "84 000 0000"],
-      ["email", "Email", "nome@email.com"],
-    ].map(([key, label, placeholder]) => mkF(key, label, placeholder)),
-    fAddr = mkF("address", "Morada", "");
+  const fPersonal = STUDENT_PERSONAL_KEYS.map(mkF);
+  const fContact = STUDENT_CONTACT_KEYS.map(mkF),
+    fAddr = mkF("address");
   const fp = {};
-  fPersonal.forEach((f, i) => {
-    fp[["first", "last", "gender", "birth", "bi", "biValid", "birthplace"][i]] =
-      f;
+  fPersonal.forEach((f) => {
+    fp[f.key] = f;
   });
-  const NAT: Array<[string, string[]]> = [
-    ["Maputo Cidade", ["Maputo"]],
-    [
-      "Maputo Província",
-      ["Matola", "Boane", "Marracuene", "Namaacha", "Manhiça"],
-    ],
-    ["Gaza", ["Xai-Xai", "Chókwè", "Chibuto"]],
-    ["Inhambane", ["Inhambane", "Maxixe", "Vilankulo"]],
-    ["Sofala", ["Beira", "Dondo", "Nhamatanda"]],
-    ["Manica", ["Chimoio", "Manica", "Gondola"]],
-    ["Tete", ["Tete", "Moatize"]],
-    ["Zambézia", ["Quelimane", "Mocuba", "Gurúè"]],
-    ["Nampula", ["Nampula", "Nacala", "Angoche", "Ilha de Moçambique"]],
-    ["Niassa", ["Lichinga", "Cuamba"]],
-    ["Cabo Delgado", ["Pemba", "Montepuez"]],
-  ];
-  const natGroups = NAT.map(([prov, cs]) => ({
-    prov,
-    cities: cs.map((c) => ({
-      v: c + ", " + prov.replace(" Cidade", "").replace(" Província", ""),
-      label: c,
-    })),
-  }));
-  // Age from the date of birth: the guardian is asked only for minors.
-  const bAge = ageOn(F.birth, localTodayIso());
-  const fGuard = [
-    ["gName", "Nome do encarregado", "Nome completo"],
-    ["gRel", "Parentesco", "Mãe, pai, tio…"],
-    ["gPhone", "Telefone do encarregado", "84 000 0000"],
-  ].map(([key, label, placeholder]) => mkF(key, label, placeholder));
-  const minor = bAge !== null && bAge < ADULT_AGE;
+  const natGroups = NATURALITY_GROUPS;
+  const bornAge = studentAge(F.birth);
+  const fGuard = STUDENT_GUARDIAN_KEYS.map(mkF);
+  const minor = bornAge.minor;
   const DT = {
     bi: ["Bilhete de Identidade", "badge", "Frente e verso", true, "BI"],
     carta: [
@@ -231,7 +175,10 @@ export function newStudentView(this: Logic, ctx: Record<string, any>) {
     };
   };
   // Existing students (renewal) are offered only classes they are not in.
-  const existing = S.wzMode === "existing";
+  // A class enrolment from the profile ("class") reuses the existing-student
+  // flow with a fixed student and no enrolment fee.
+  const classOnly = S.wzMode === "class";
+  const existing = S.wzMode === "existing" || classOnly;
   const renewStudent = existing
     ? D.students.find((x) => x.id === S.renewSid)
     : null;
@@ -239,38 +186,48 @@ export function newStudentView(this: Logic, ctx: Record<string, any>) {
   // Only classes that run in the enrolment year (see Logic.wizardTurmas).
   const newTurmas = this.wizardTurmas().map(mkT(S.newTurma, "newTurma"));
   const nt = this.wizardTurma();
-  // The first month of tuition of the chosen class is paid with a new
-  // student's enrolment; renewals pay only the enrolment fee today.
-  const firstTuition =
-    !existing && nt
-      ? this.firstTuition({ id: "new", turmas: [], years: [year] }, nt)
-      : null;
-  const withTuition = !!firstTuition;
+  // Every month of the chosen class is charged from the enrolment on; the
+  // months picked on the review step are paid with the enrolment.
+  const tui = nt
+    ? this.wizardTuitions(
+        existing ? renewStudent : { id: "new", turmas: [], years: [year] },
+        nt,
+      )
+    : { all: [], paid: [] };
+  const withTuition = tui.paid.length > 0;
   // Renewing a year whose fee was kept when it was cancelled: nothing to pay.
-  const feeKept = !!renewStudent && this.enrolmentFeeKept(renewStudent, year);
-  const feeDue = feeKept ? 0 : this.enrolmentFee();
+  const feeKept =
+    !classOnly && !!renewStudent && this.enrolmentFeeKept(renewStudent, year);
+  const feeDue = feeKept || classOnly ? 0 : this.enrolmentFee();
   // A new student who is already registered (same BI, or name and birth).
   const dup = existing ? null : this.duplicateStudent(F);
   const dupEnrolled = !!dup && isEnrolledFor(dup, year);
-  const ntFee = firstTuition ? (firstTuition.gross ?? firstTuition.amt) : 0;
-  const newScope = withTuition ? S.ed?.scope || "both" : "fee";
+  const tuiGross = (c) => c.gross ?? c.amt ?? 0;
+  const ntFee = tui.paid.reduce((n, c) => n + tuiGross(c), 0);
+  const tuiMonth = (c) => String(c.item).replace(/^Mensalidade de /, "");
+  const tuiSpan = !withTuition
+    ? ""
+    : tui.paid.length === 1
+      ? tuiMonth(tui.paid[0])
+      : tuiMonth(tui.paid[0]) + " – " + tuiMonth(tui.paid[tui.paid.length - 1]);
+  const tuiPaidL =
+    tui.paid.length === 1 ? "1 mensalidade" : tui.paid.length + " mensalidades";
+  const setTuiN = (n) => nt && this.setState({ wzTui: { turma: nt.id, n } });
+  const newScope = !withTuition
+    ? "fee"
+    : feeKept || classOnly
+      ? "tuition"
+      : S.ed?.scope || "both";
   const newScopeGross =
     (newScope !== "tuition" ? feeDue : 0) + (newScope !== "fee" ? ntFee : 0);
   const newDiscount = this.readDiscount("ed", newScopeGross);
-  const enrollTurmas = D.turmas
-    .filter((t) => !s.turmas.includes(t.id) && !S.cancelledT[t.id])
-    .map(mkT(S.enrollSel, "enrollSel"));
   return {
     fp,
     fAddr,
     natGroups,
-    ageHas: bAge !== null && bAge >= 0,
-    ageL:
-      bAge === null
-        ? ""
-        : bAge + " anos" + (bAge < 18 ? " · menor, exige encarregado" : ""),
-    ageFg: bAge !== null && bAge < 18 ? "#8A4B00" : "#6E6668",
-    enrollTurmas,
+    ageHas: bornAge.has,
+    ageL: bornAge.label,
+    ageFg: bornAge.fg,
     ocrSummary:
       ocrKeys.length +
       (ocrKeys.length === 1 ? " campo preenchido" : " campos preenchidos") +
@@ -325,16 +282,18 @@ export function newStudentView(this: Logic, ctx: Record<string, any>) {
     fGuard,
     guardShow: minor,
     guardBg: minor ? "#FFF8E8" : "#FBF8F8",
-    guardNote: minor
-      ? "· obrigatório — estudante menor de idade (" + bAge + " anos)"
-      : "· obrigatório para menores de 18 anos",
+    guardNote: bornAge.guardNote,
     newTurmas,
     newTurmasEmpty: newTurmas.length === 0,
-    newTurmasEmptyL:
-      "Não há turmas em funcionamento em " +
-      year +
-      ". Pode matricular o estudante sem turma e inscrevê-lo mais tarde a partir do perfil.",
-    newTurmasYearL: "Turmas em funcionamento em " + year,
+    newTurmasEmptyL: classOnly
+      ? "Não há turmas disponíveis para este estudante: todas as turmas em funcionamento já o têm inscrito ou exigem uma matrícula para um ano em que ele não está matriculado."
+      : "Não há turmas em funcionamento em " +
+        year +
+        ". Pode matricular o estudante sem turma e inscrevê-lo mais tarde a partir do perfil.",
+    newTurmasYearL: classOnly
+      ? "Turmas disponíveis"
+      : "Turmas em funcionamento em " + year,
+    newFeeShow: !classOnly,
     newFeeLabel:
       "Taxa de matrícula " + year + (feeKept ? " · já paga (retida)" : ""),
     newFeeDue: fmt(feeDue),
@@ -365,16 +324,32 @@ export function newStudentView(this: Logic, ctx: Record<string, any>) {
         tab: "resumo",
       }),
     newHasTuition: withTuition,
+    newTuiLabel: withTuition ? tuiPaidL + " (" + tuiSpan + ")" : "",
     newFirstFee: withTuition ? fmt(ntFee) : "—",
+    newTuiShow: tui.all.length > 0,
+    newTuiTitle: nt ? "Mensalidades · " + nt.name : "",
+    newTuiCount: tui.paid.length + " de " + tui.all.length + " a pagar hoje",
+    newTuiRows: tui.all.map((c, i) => {
+      const on = i < tui.paid.length;
+      return {
+        k: c.k,
+        label: tuiMonth(c),
+        due: "Vence " + c.due,
+        amt: fmt(tuiGross(c)),
+        on,
+        toggle: () => setTuiN(on ? i : i + 1),
+      };
+    }),
+    newTuiAllOn: tui.paid.length === tui.all.length,
+    newTuiNoneOn: tui.paid.length === 0,
+    newTuiAll: () => setTuiN(tui.all.length),
+    newTuiNone: () => setTuiN(0),
     newTotal: fmt(feeDue + ntFee - newDiscount.amt),
     newTotalHint: [
-      "Taxa de matrícula " + year + (feeKept ? " (já paga)" : ""),
-      withTuition
-        ? "1ª propina (" +
-          firstTuition.item.replace(/^Propina de /, "") +
-          ") " +
-          fmt(ntFee)
-        : "",
+      classOnly
+        ? ""
+        : "Taxa de matrícula " + year + (feeKept ? " (já paga)" : ""),
+      withTuition ? tuiPaidL + " (" + tuiSpan + ") " + fmt(ntFee) : "",
       newDiscount.amt > 0 ? "desconto −" + fmt(newDiscount.amt) : "",
     ]
       .filter(Boolean)
@@ -383,11 +358,12 @@ export function newStudentView(this: Logic, ctx: Record<string, any>) {
     newHasDiscount: newDiscount.amt > 0,
     newDiscountL: "−" + fmt(newDiscount.amt),
     newDisc: this.discountEditor("ed", newScopeGross),
-    newDiscScopesShow: withTuition,
+    newDiscShow: classOnly ? withTuition : !feeKept || withTuition,
+    newDiscScopesShow: withTuition && !feeKept && !classOnly,
     newDiscScopes: [
-      ["both", "Taxa e 1ª propina"],
-      ["fee", "Só a taxa de inscrição"],
-      ["tuition", "Só a 1ª propina"],
+      ["both", "Taxa e mensalidades"],
+      ["fee", "Só a taxa de matrícula"],
+      ["tuition", "Só as mensalidades"],
     ].map(([id, label]) => ({
       id,
       label,

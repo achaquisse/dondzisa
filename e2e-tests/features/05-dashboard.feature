@@ -8,7 +8,7 @@ Feature: Home modules
   Scenario: Manager sees every module and what needs attention
     Given I am signed in as "gestor"
     Then I should see the dashboard cards:
-      | Inscrições   |
+      | Estudantes   |
       | Mensalidades |
       | Presenças    |
       | Avaliações   |

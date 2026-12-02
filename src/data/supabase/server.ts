@@ -20,6 +20,7 @@ import { validateScanRequest } from "../documentScan.ts";
 import {
   EMPTY_CREDENTIALS,
   validateCredentials,
+  validateSenders,
   validateDeliveryRequest,
 } from "../receiptDelivery.ts";
 import type { ScanPage } from "../documentScan.ts";
@@ -704,6 +705,65 @@ export function createSupabaseServer(
         const { data, error, status } = await client.rpc("admin_start_access", {
           p_centre: id,
         });
+        if (error) fail(error, status);
+        return { status: 200, body: data };
+      }
+      // Direct delivery of a centre's receipts: the sender address and
+      // number, and the providers' credentials (never read back).
+      if (
+        name === "centres" &&
+        segments[3] === "receipt-delivery" &&
+        segments.length === 4
+      ) {
+        if (method === "PUT") {
+          const valid = validateSenders(body);
+          if (valid.ok !== true)
+            throw badRequest((valid as { detail: string }).detail);
+          const { error, status } = await client.rpc(
+            "admin_set_receipt_senders",
+            {
+              p_centre: id,
+              p_email_from: valid.value.email_from,
+              p_whatsapp_from: valid.value.whatsapp_from,
+            },
+          );
+          if (error) fail(error, status);
+        } else if (method !== "GET") throw notAllowed(method, path);
+        const [senders, credentials] = await Promise.all([
+          client.rpc("admin_receipt_delivery", { p_centre: id }),
+          client.rpc("messaging_credentials_status", { p_centre: id }),
+        ]);
+        if (senders.error) fail(senders.error, senders.status);
+        if (credentials.error) fail(credentials.error, credentials.status);
+        return {
+          status: 200,
+          body: {
+            ...(senders.data ?? { email_from: "", whatsapp_from: "" }),
+            credentials: { ...EMPTY_CREDENTIALS, ...(credentials.data ?? {}) },
+          },
+        };
+      }
+      if (
+        name === "centres" &&
+        segments[3] === "receipt-delivery" &&
+        segments[4] === "credentials" &&
+        segments.length === 6
+      ) {
+        const provider = segments[5];
+        if (method !== "PUT" && method !== "DELETE")
+          throw notAllowed(method, path);
+        let values: Record<string, string> | null = null;
+        if (method === "PUT") {
+          const valid = validateCredentials(provider, body);
+          if (valid.ok !== true)
+            throw badRequest((valid as { detail: string }).detail);
+          values = valid.value;
+        } else if (provider !== "resend" && provider !== "twilio")
+          throw notFound(path);
+        const { data, error, status } = await client.rpc(
+          "set_messaging_credentials",
+          { p_centre: id, p_provider: provider, p_values: values },
+        );
         if (error) fail(error, status);
         return { status: 200, body: data };
       }

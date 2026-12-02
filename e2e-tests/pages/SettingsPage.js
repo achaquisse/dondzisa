@@ -14,16 +14,25 @@ class SettingsPage {
     I.waitForText("Novo centro", 10);
   }
 
-  createCentre({ name, place, nuit, fee, managerEmail }) {
+  createCentre({ name, place, nuit, managerEmail }) {
     this.openCentres();
     I.clickButtonExactly("Novo centro");
     I.waitForText("Gestor principal", 5);
     I.fillField({ pw: 'role=dialog >> role=textbox[name="Nome"s]' }, name);
     I.fillField({ pw: 'role=dialog >> role=textbox[name="Localização"s]' }, place);
     if (nuit) I.fillField({ pw: 'role=dialog >> role=textbox[name="NUIT"s]' }, nuit);
-    I.fillField({ pw: 'role=dialog >> role=textbox[name="Taxa de inscrição anual (MT)"s]' }, String(fee));
     I.fillField({ pw: 'role=group[name="Gestor principal"] >> role=textbox[name="Email"s]' }, managerEmail);
     I.clickButtonExactly("Criar centro");
+  }
+
+  /** The annual enrolment fee of the current centre (Definições → Matrícula, Gestor principal). */
+  setEnrolmentFee(fee) {
+    I.openPath("/settings/enrolment");
+    I.waitForElement({ css: '[data-testid="enrol-fee"]' }, 10);
+    I.fillField({ css: '[data-testid="enrol-fee"]' }, String(fee));
+    I.pressKey("Enter");
+    I.seeToast("Taxa de matrícula actualizada");
+    I.waitForSaved();
   }
 
   /** Hands the centre to another Gestor principal (the previous one becomes Secretaria). */

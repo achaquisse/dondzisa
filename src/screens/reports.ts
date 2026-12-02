@@ -255,7 +255,7 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
   const RT = S.repTab;
   const onPayments = scr === "payments";
   const repTabs = [
-    ["payments", "Propinas"],
+    ["payments", "Mensalidades"],
     ["fin", "Facturação"],
     ["desp", "Despesas"],
     ["insc", "Inscrições"],
@@ -525,7 +525,7 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
                 [
                   "Receita perdida (est.)",
                   fmt(amountOf(RX.lost_revenue)),
-                  "Propinas futuras anuladas",
+                  "Mensalidades futuras anuladas",
                   "#B50F35",
                 ],
                 [
@@ -539,7 +539,7 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
               ],
               ct: "Desistências por mês",
               la: "Desistências",
-              lb: "Em risco (propinas em atraso)",
+              lb: "Em risco (mensalidades em atraso)",
               bars: barsOf(
                 RX.monthly,
                 (r) => r.dropout_count,

@@ -1,4 +1,3 @@
-import { INPUT_RULES as IR, textError } from "../data/inputRules.ts";
 import { chargeReceipt } from "../data/listViews.ts";
 import { daysBetween, isoLabel, tuitionRules } from "../data/tuition.ts";
 import { TODAY_ISO } from "./shared.ts";
@@ -35,10 +34,11 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
     .filter((c) => !isEnrolmentFeeKey(c.k));
   const pFrom = String(S.pFrom),
     pTo = String(S.pTo);
+  // Any date range (ISO, inclusive) of the due dates.
   const perCh = allCh.filter(
     (c) =>
-      c.period >= pFrom &&
-      c.period <= pTo &&
+      (c.dueIso || "") >= pFrom &&
+      (c.dueIso || "") <= pTo &&
       (S.pCourse === "all" || c.course === S.pCourse),
   );
   const sumOf = (l, st) =>
@@ -51,9 +51,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       pPaid + pLate + pPend
         ? Math.round((pPaid / (pPaid + pLate + pPend)) * 100)
         : 0;
-  const periodL = (p: string) => MN[+p.slice(5, 7) - 1] + " " + p.slice(0, 4);
-  const perLabel =
-    pFrom === pTo ? periodL(pFrom) : periodL(pFrom) + " – " + periodL(pTo);
+  const perLabel = rangeLabel(pFrom, pTo, MN);
   const lateFines = perCh
     .filter((c) => c.st === "late")
     .reduce((a, c) => a + (c.fine || 0), 0);
@@ -62,19 +60,24 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       "Recebido",
       fmt(pPaid),
       "#1E6B43",
-      cntOf(perCh, "paid") + " propinas pagas",
+      cntOf(perCh, "paid") + " mensalidades pagas",
     ],
     [
       "Em atraso",
       fmt(pLate),
       "#8A4B00",
       cntOf(perCh, "late") +
-        " propinas · " +
+        " mensalidades · " +
         new Set(perCh.filter((c) => c.st === "late").map((c) => c.sid)).size +
         " estudantes" +
         (lateFines ? " · " + fmt(lateFines) + " em multas" : ""),
     ],
-    ["A vencer", fmt(pPend), "#1F1A1C", cntOf(perCh, "pending") + " propinas"],
+    [
+      "A vencer",
+      fmt(pPend),
+      "#1F1A1C",
+      cntOf(perCh, "pending") + " mensalidades",
+    ],
     [
       "Taxa de cobrança",
       pRate + "%",
@@ -88,24 +91,22 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       (() => {
         const n = perCh.filter((c) => c.disc > 0).length;
         return n
-          ? n + (n === 1 ? " propina com desconto" : " propinas com desconto")
+          ? n +
+              (n === 1
+                ? " mensalidade com desconto"
+                : " mensalidades com desconto")
           : "Nenhum desconto no período";
       })(),
     ],
   ].map(([label, val, fg, sub]) => ({ label, val, fg, sub }));
-  // Today's month, the last three and today's year; the month lists cover
-  // every month with tuition (advance payments included) and today's year.
-  const today = TODAY_ISO.slice(0, 7),
+  // Today's month, the last three, the coming months and today's year.
+  const month = TODAY_ISO.slice(0, 7),
     year = TODAY_ISO.slice(0, 4);
-  const shift = (p: string, n: number) => {
-    const i = +p.slice(0, 4) * 12 + +p.slice(5, 7) - 1 + n;
-    return Math.floor(i / 12) + "-" + String((i % 12) + 1).padStart(2, "0");
-  };
   const payPresets = [
-    ["Este mês", today, today],
-    ["Últimos 3 meses", shift(today, -2), today],
-    ["Próximos meses", shift(today, 1), shift(today, 12)],
-    ["Ano " + year, year + "-01", year + "-12"],
+    ["Este mês", monthStart(month, 0), monthEnd(month, 0)],
+    ["Últimos 3 meses", monthStart(month, -2), monthEnd(month, 0)],
+    ["Próximos meses", monthStart(month, 1), monthEnd(month, 12)],
+    ["Ano " + year, year + "-01-01", year + "-12-31"],
   ].map(([label, a, b]) => {
     const on = pFrom === a && pTo === b;
     return {
@@ -116,17 +117,6 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       bd: on ? "#1F1A1C" : "#E3DCDE",
     };
   });
-  const periods = new Set<string>(
-    allCh.map((c) => c.period as string).filter(Boolean),
-  );
-  for (let m = 1; m <= 12; m++)
-    periods.add(year + "-" + String(m).padStart(2, "0"));
-  periods.add(pFrom);
-  periods.add(pTo);
-  const payMonths = [...periods].sort().map((p) => ({
-    v: p,
-    label: periodL(p),
-  }));
   const pq = (S.pq || "").trim().toLowerCase();
   const qCh = perCh.filter(
     (c) =>
@@ -136,11 +126,11 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       c.item.toLowerCase().includes(pq),
   );
   const payTabs = [
+    ["all", "Todas"],
     ["late", "Em atraso"],
     ["pending", "A vencer"],
     ["paid", "Pagas"],
     ["cancel", "Anuladas"],
-    ["all", "Todas"],
   ].map(([id, label]) => ({
     label,
     n: id === "all" ? qCh.length : cntOf(qCh, id),
@@ -158,15 +148,20 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
   }[S.pSort];
   const tabCh = qCh
     .filter((c) => S.payTab === "all" || c.st === S.payTab)
-    .sort((a, b) => dir * cmp(a, b) || comparePt(a.student, b.student));
+    .sort(
+      (a, b) =>
+        dir * cmp(a, b) ||
+        (a.dueIso || "").localeCompare(b.dueIso || "") ||
+        comparePt(a.student, b.student),
+    );
   const pSize = +S.pSize;
   const chByK = new Map(allCh.map((c) => [c.k, c]));
   const payRemote = this.remotePage(
     "pay",
     "/tuition-charges",
     {
-      due_period_from: pFrom,
-      due_period_to: pTo,
+      due_date_from: pFrom,
+      due_date_to: pTo,
       course_id: S.pCourse === "all" ? undefined : S.pCourse,
       status: S.payTab === "all" ? undefined : S.payTab,
       q: (S.pq || "").trim() || undefined,
@@ -247,10 +242,6 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       onStudent: () =>
         this.setState({ sel: x.id, tab: "pagamentos", sheet: "student" }),
       onRc: () => openRc(c.k),
-      onSms: () =>
-        this.say(
-          "Lembrete enviado ao encarregado de " + c.student.split(" ")[0],
-        ),
     };
   });
   const pgNums = [];
@@ -289,7 +280,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
             ? meta.note
             : manual
               ? ""
-              : "Anulada automaticamente ao registar a desistência. As propinas posteriores à data de saída deixam de ser cobradas.",
+              : "Anulada automaticamente ao registar a desistência. As mensalidades posteriores à data de saída deixam de ser cobradas.",
         hasNote: !!(meta && meta.note) || !manual,
         rows: [
           [
@@ -412,7 +403,6 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
     payRows,
     payHead,
     payPresets,
-    payMonths,
     payPages,
     perLabel,
     pFromV: String(pFrom),
@@ -446,15 +436,15 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
           paid: "Pagas",
           cancel: "Anuladas",
           all: "Todas",
-        }[S.payTab] || "Propinas";
+        }[S.payTab] || "Mensalidades";
       this.exportDocument("xlsx", {
-        title: "Propinas · " + tabName,
+        title: "Mensalidades · " + tabName,
         subtitle: tn.name + " · " + tn.city + " · " + perLabel,
-        fileName: safeFileName("propinas-" + tabName + "-" + perLabel),
+        fileName: safeFileName("mensalidades-" + tabName + "-" + perLabel),
         sections: [
           {
             kind: "table",
-            title: "Propinas " + tabName,
+            title: "Mensalidades " + tabName,
             columns: [
               "Estudante",
               "Código",
@@ -477,21 +467,10 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
         ],
       });
     },
-    smsAll: () =>
-      this.say(
-        "Lembretes enviados a " +
-          new Set(perCh.filter((c) => c.st === "late").map((c) => c.sid)).size +
-          " encarregados",
-      ),
     cvOpen: !!cv.rows,
     cv,
     pm,
     confirmPay: () => {
-      const refError = textError("Referência", S.payRef, IR.paymentReference);
-      if (refError) {
-        this.say(refError);
-        return;
-      }
       const discount = this.readDiscount("pd", pmGross);
       if (discount.error) {
         this.say(discount.error);
@@ -519,7 +498,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
           payInfo: {
             ...st.payInfo,
             [k]: {
-              ref: st.payRef.trim() || "—",
+              ref: "—",
               date: "01 Out 2026",
               no: "2026/" + (st.rc ?? 1),
               by: byName || "—",
@@ -528,7 +507,6 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
             },
           },
           payModal: null,
-          payRef: "",
           rc: (st.rc ?? 1) + 1,
           rcCh: k,
         }),
@@ -536,7 +514,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       );
       this.say(
         (discount.amt >= pmGross
-          ? "Propina isenta (desconto de 100%)"
+          ? "Mensalidade isenta (desconto de 100%)"
           : "Pagamento registado") +
           " · Recibo Nº 2026/" +
           (S.rc ?? 1) +
@@ -547,4 +525,45 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       );
     },
   };
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** First day of the month `shift` months after "YYYY-MM". */
+function monthStart(month: string, shift: number): string {
+  const i = +month.slice(0, 4) * 12 + +month.slice(5, 7) - 1 + shift;
+  return Math.floor(i / 12) + "-" + pad2((i % 12) + 1) + "-01";
+}
+
+/** Last day of the month `shift` months after "YYYY-MM". */
+function monthEnd(month: string, shift: number): string {
+  const start = monthStart(month, shift);
+  const y = +start.slice(0, 4),
+    m = +start.slice(5, 7);
+  return start.slice(0, 8) + pad2(new Date(Date.UTC(y, m, 0)).getUTCDate());
+}
+
+/**
+ * "Out 2026", "Jan – Dez 2026" or "15 Set – 10 Out 2026": whole months are
+ * named by month, any other range by its days.
+ */
+export function rangeLabel(from: string, to: string, MN: string[]): string {
+  const y1 = from.slice(0, 4),
+    y2 = to.slice(0, 4);
+  const m1 = MN[+from.slice(5, 7) - 1],
+    m2 = MN[+to.slice(5, 7) - 1];
+  const wholeMonths =
+    from.slice(8) === "01" && to === monthEnd(to.slice(0, 7), 0);
+  if (wholeMonths) {
+    if (from.slice(0, 7) === to.slice(0, 7)) return m1 + " " + y1;
+    return y1 === y2
+      ? m1 + " – " + m2 + " " + y2
+      : m1 + " " + y1 + " – " + m2 + " " + y2;
+  }
+  const d1 = from.slice(8) + " " + m1,
+    d2 = to.slice(8) + " " + m2;
+  if (from === to) return d1 + " " + y1;
+  return y1 === y2
+    ? d1 + " – " + d2 + " " + y2
+    : d1 + " " + y1 + " – " + d2 + " " + y2;
 }

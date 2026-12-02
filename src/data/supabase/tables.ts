@@ -284,6 +284,7 @@ export const TABLES: readonly TableSpec[] = [
       "fine_percent",
       "fine_after_days",
     ],
+    money: ["enrolment_fee"],
   },
 ];
 

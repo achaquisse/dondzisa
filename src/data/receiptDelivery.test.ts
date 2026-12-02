@@ -48,6 +48,11 @@ test("delivery requests and credentials are validated", () => {
     message: "Recibo",
   };
   assert.equal(validateDeliveryRequest(base).ok, true);
+  const plain = validateDeliveryRequest(base);
+  assert.equal(plain.ok && plain.value.kind, "receipt");
+  const certificate = validateDeliveryRequest({ ...base, kind: "certificate" });
+  assert.equal(certificate.ok && certificate.value.kind, "certificate");
+  assert.equal(validateDeliveryRequest({ ...base, kind: "x" }).ok, false);
   assert.equal(validateDeliveryRequest({ ...base, to: "x" }).ok, false);
   assert.equal(
     validateDeliveryRequest({ ...base, receipt_number: "7" }).ok,

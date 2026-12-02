@@ -2,9 +2,12 @@ import { useTranslation } from "react-i18next";
 import { css } from "../style.ts";
 import { display } from "../components/render.ts";
 import { StudentPhoto } from "../components/StudentPhoto.tsx";
+import { ClassPage } from "./ClassPage.tsx";
 export function CoursesPage({ v }) {
   const { t: translateUi } = useTranslation();
-  return v.isCourseDetail ? (
+  return v.isClassPage ? (
+    <ClassPage v={v} />
+  ) : v.isCourseDetail ? (
     <div
       style={css(
         "display:flex;flex-direction:column;gap:18px;animation:fadeUp .45s cubic-bezier(.2,.8,.2,1) backwards",
@@ -476,12 +479,9 @@ export function CoursesPage({ v }) {
                 {display(v.cdTestSub)}
               </div>
             </div>
-            {v.isGestor ? (
-              <button
-                className="course-settings-link"
-                onClick={v.goTestSettings}
-              >
-                {translateUi("Configurar nas Definições")}
+            {v.cdCanEditPlan ? (
+              <button className="course-settings-link" onClick={v.openTEdit}>
+                {translateUi("Configurar avaliações")}
                 <span aria-hidden="true">{translateUi("arrow_forward")}</span>
               </button>
             ) : null}
@@ -493,9 +493,9 @@ export function CoursesPage({ v }) {
                   "display:grid;grid-template-columns:2fr 1fr 2fr;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                 )}
               >
-                <div>{translateUi("Tipo de teste")}</div>
+                <div>{translateUi("Tipo de avaliação")}</div>
                 <div>{translateUi("Quantidade")}</div>
-                <div>{translateUi("Peso na nota final")}</div>
+                <div>{translateUi("Na nota final")}</div>
               </div>
               {(v.cdTestRows || []).map((t, $index) => {
                 return (
@@ -541,7 +541,7 @@ export function CoursesPage({ v }) {
                     "padding:28px 18px;text-align:center;color:#6E6668;font-size:12px",
                   )}
                 >
-                  {translateUi("Ainda sem testes configurados.")}
+                  {translateUi("Ainda sem avaliações configuradas.")}
                 </div>
               ) : null}
             </div>
@@ -856,7 +856,7 @@ export function CoursesPage({ v }) {
         "display:flex;flex-direction:column;gap:18px;animation:fadeUp .45s cubic-bezier(.2,.8,.2,1) backwards",
       )}
     >
-      {v.isGestor ? (
+      {v.hasCourseCards ? (
         <div
           style={css(
             "display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,193px),1fr));gap:9px",
@@ -901,7 +901,7 @@ export function CoursesPage({ v }) {
           <div style={css("font-weight:600;font-size:14px")}>
             {display(v.turmasTitle)}
           </div>
-          {v.isGestor ? (
+          {v.canManageClasses ? (
             <button
               className="om-e485a83b03 om-121e9873ad"
               onClick={v.newTurma}

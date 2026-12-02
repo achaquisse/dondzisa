@@ -58,7 +58,7 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
             "receipt_long",
           ],
           [
-            "Propinas em atraso",
+            "Mensalidades em atraso",
             fmt(amountOf(DK.overdue)),
             DK.overdue_student_count +
               (DK.overdue_student_count === 1 ? " estudante" : " estudantes"),
@@ -86,7 +86,7 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
     hint: [
       "Ver relatório financeiro",
       "Ver despesas",
-      "Ver propinas em atraso",
+      "Ver mensalidades em atraso",
       "Ver relatório de inscrições",
     ][k],
     onClick: [
@@ -111,7 +111,7 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
       st: m[0],
       stBg: m[1],
       stFg: m[2],
-      onClick: () => this.go("attendance", { attTurma: c.class_id }),
+      onClick: () => this.openClass(c.class_id, "presencas"),
     };
   });
   const overdue = (DB.overdue_students || []).map((x) => {
@@ -125,7 +125,7 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
       avFg: a[1],
       months: x.overdue_charges.length
         ? x.overdue_charges
-            .map((c) => String(c).replace("Propina de ", ""))
+            .map((c) => String(c).replace("Mensalidade de ", ""))
             .join(", ")
         : "Regularizado",
       amt: fmt(amountOf(x.amount)),
@@ -247,7 +247,7 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
     name: c.name,
     room: c.room,
     n: c.enrolled_count,
-    onClick: () => this.go("attendance", { attTurma: c.class_id }),
+    onClick: () => this.openClass(c.class_id, "presencas"),
   }));
   const profTasks = (TD.tasks || []).map((t) =>
     t.kind === "grades"
@@ -255,20 +255,20 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
           icon: "edit_note",
           label: "Lançar notas em falta",
           sub: t.class_name + " · " + t.student_count + " estudantes",
-          onClick: () => this.go("grades", { gradeTurma: t.class_id }),
+          onClick: () => this.openClass(t.class_id, "avaliacoes"),
         }
       : t.kind === "attendance"
         ? {
             icon: "how_to_reg",
             label: "Presenças de hoje por confirmar",
             sub: t.class_name + " · " + dayLabel(t.date),
-            onClick: () => this.go("attendance", { attTurma: t.class_id }),
+            onClick: () => this.openClass(t.class_id, "presencas"),
           }
         : {
             icon: "flag",
             label: "Preparar exame final",
             sub: t.class_name + " · " + dayLabel(t.date),
-            onClick: () => this.go("grades", { gradeTurma: t.class_id }),
+            onClick: () => this.openClass(t.class_id, "avaliacoes"),
           },
   );
   return {

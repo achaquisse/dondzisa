@@ -289,9 +289,33 @@ test("class students expose attendance and grade summaries", async () => {
     // Nothing is marked by default; the rate needs marks too.
     assert.equal(item.attendance_mark, null);
     assert.equal(item.attendance_rate, null);
-    assert.ok(["awaiting_exam", "passed", "failed"].includes(item.result));
+    // No grades yet: the assessment is still open.
+    assert.equal(item.result, "in_progress");
+    assert.equal(item.final_score, null);
   }
   const student = page.items[0].id;
+  // The class's course (Inglês) has two written tests, an oral test and the
+  // exam: tests 13, oral 16 → average 14,5; with the exam 15 → 14,8.
+  const graded = await call(`${C}/grade-entries`, {
+    method: "POST",
+    body: {
+      id: `t1${student}`,
+      scores: {
+        "teste-escrito.1": 12,
+        "teste-escrito.2": 14,
+        "teste-oral.1": 16,
+        exam: 15,
+      },
+    },
+  });
+  assert.equal(graded.status, 201);
+  const results = await (
+    await call(`${C}/classes/t1/students?sort=+name`)
+  ).json();
+  const result = results.items.find((item) => item.id === student);
+  assert.equal(result.average_score, 14.5);
+  assert.equal(result.final_score, 14.8);
+  assert.equal(result.result, "passed");
   const marked = await call(`${C}/attendance-marks`, {
     method: "POST",
     body: { id: `2026-09-30:t1:${student}`, status: "F" },
@@ -903,7 +927,7 @@ test("writes enforce string lengths, enums and numeric ranges", async () => {
   assert.match((await invitation.json()).detail, /role_id/);
 });
 
-test("the enrolment fee is a required, per-centre money attribute", async () => {
+test("the enrolment fee is a per-centre setting of the Gestor principal", async () => {
   const centres = await (await call("/centres")).json();
   assert.deepEqual(
     centres.items.map(
@@ -912,20 +936,18 @@ test("the enrolment fee is a required, per-centre money attribute", async () => 
     ),
     [500, 600, 450],
   );
-  const { enrolment_fee: _fee, ...rest } = centres.items[0];
-  const missing = await call(`/centres/${HOME}`, { method: "PUT", body: rest });
-  assert.equal(missing.status, 400);
-  assert.match((await missing.json()).detail, /enrolment_fee/);
-  const negative = await call(`/centres/${HOME}`, {
-    method: "PUT",
-    body: { ...rest, enrolment_fee: { amount: -1, currency: "MZN" } },
+  const before = await (await call(`${C}/reports/enrolments`)).json();
+  assert.equal(before.enrolment_fee.amount, 500);
+  const negative = await call(`${C}/centre-settings`, {
+    method: "POST",
+    body: { id: "default", enrolment_fee: { amount: -1, currency: "MZN" } },
   });
   assert.equal(negative.status, 400);
-  const updated = await call(`/centres/${HOME}`, {
-    method: "PUT",
-    body: { ...rest, enrolment_fee: { amount: 750, currency: "MZN" } },
+  const updated = await call(`${C}/centre-settings`, {
+    method: "POST",
+    body: { id: "default", enrolment_fee: { amount: 750, currency: "MZN" } },
   });
-  assert.equal(updated.status, 200);
+  assert.ok(updated.status < 300, `${updated.status} ${await updated.text()}`);
   const report = await (await call(`${C}/reports/enrolments`)).json();
   assert.equal(report.enrolment_fee.amount, 750);
   assert.equal(
@@ -1447,13 +1469,25 @@ test("receipts are sent directly only when the centre enabled the channel and sa
   );
   assert.equal(early.status, 409);
 
-  // Credentials: only a hint comes back; secrets are validated.
-  const bad = await call(`${C}/messaging-credentials/resend`, {
+  // Credentials and senders are set up by platform administrators; the
+  // centre's own API no longer writes them.
+  assert.equal(
+    (
+      await call(`${C}/messaging-credentials/resend`, {
+        method: "PUT",
+        body: { api_key: "re_123456789abcd" },
+      })
+    ).status,
+    403,
+  );
+  const admin = `/admin/centres/${HOME}/receipt-delivery`;
+  // Only a hint comes back; secrets are validated.
+  const bad = await call(`${admin}/credentials/resend`, {
     method: "PUT",
     body: { api_key: "nope" },
   });
   assert.equal(bad.status, 400);
-  const saved = await call(`${C}/messaging-credentials/resend`, {
+  const saved = await call(`${admin}/credentials/resend`, {
     method: "PUT",
     body: { api_key: "re_123456789abcd" },
   });
@@ -1483,14 +1517,34 @@ test("receipts are sent directly only when the centre enabled the channel and sa
     403,
   );
 
-  // Enabled in the centre settings: the email is sent.
-  const settings = await call(`${C}/centre-settings`, {
-    method: "POST",
-    body: {
-      id: "default",
-      receipt_email_enabled: true,
-      receipt_email_from: "recibos@omniscience.co.mz",
-    },
+  assert.equal(
+    (
+      await call(admin, {
+        method: "PUT",
+        body: { email_from: "nope", whatsapp_from: "" },
+      })
+    ).status,
+    400,
+  );
+  const senders = await call(admin, {
+    method: "PUT",
+    body: { email_from: "recibos@omniscience.co.mz", whatsapp_from: "" },
+  });
+  assert.equal(senders.status, 200);
+  const setUp = await (await call(admin)).json();
+  assert.equal(setUp.email_from, "recibos@omniscience.co.mz");
+  assert.equal(setUp.credentials.resend.configured, true);
+  assert.ok(!JSON.stringify(setUp).includes("re_123456789abcd"));
+  // Teachers and the centre's other roles cannot reach it.
+  assert.equal((await call(admin, { token: teacher })).status, 403);
+
+  // Enabled by the Gestor in the centre settings: the email is sent.
+  const current = (
+    await (await call(`${C}/centre-settings`)).json()
+  ).items.find((item) => item.id === "default");
+  const settings = await call(`${C}/centre-settings/default`, {
+    method: "PUT",
+    body: { ...current, receipt_email_enabled: true },
   });
   assert.ok(
     settings.status < 300,

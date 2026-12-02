@@ -16,12 +16,15 @@ export function Switch({
   disabled,
   onClick,
   testId,
+  title,
 }: {
   on: boolean;
   label: string;
   disabled: boolean;
   onClick: () => void;
   testId: string;
+  /** Why it is disabled (default: only the Gestor principal may change it). */
+  title?: string;
 }) {
   const { t } = useTranslation();
   return (
@@ -32,7 +35,11 @@ export function Switch({
       aria-label={label}
       data-testid={testId}
       disabled={disabled}
-      title={disabled ? t("Apenas o Gestor principal pode alterar") : undefined}
+      title={
+        disabled
+          ? title || t("Apenas o Gestor principal pode alterar")
+          : undefined
+      }
       onClick={onClick}
       style={css(
         "position:relative;width:42px;height:25px;border-radius:999px;border:0;flex-shrink:0;transition:background .2s ease;background:" +
@@ -88,7 +95,7 @@ const PROVIDERS: Record<
 };
 
 /** Saves a provider's credentials; they are never read back, only a hint. */
-function Credentials({
+export function Credentials({
   provider,
   rds,
 }: {
@@ -240,7 +247,7 @@ function Credentials({
 }
 
 /** A sender field saved when it loses focus (or on Enter). */
-function SenderField({
+export function SenderField({
   label,
   value,
   placeholder,
@@ -320,69 +327,57 @@ function Channel({
               "font-size:11px;color:#6E6668;margin-top:2px;text-wrap:pretty",
             )}
           >
-            {on
-              ? email
-                ? t(
-                    "Activo · após cada pagamento o recibo em PDF é enviado ao email do estudante (via Resend).",
-                  )
+            {!on && rds.notReady?.[channel]
+              ? t(rds.notReady[channel])
+              : on
+                ? email
+                  ? t(
+                      "Activo · após cada pagamento o recibo em PDF é enviado ao email do estudante (via Resend).",
+                    )
+                  : t(
+                      "Activo · após cada pagamento o recibo em PDF é enviado por WhatsApp (via Twilio).",
+                    )
                 : t(
-                    "Activo · após cada pagamento o recibo em PDF é enviado por WhatsApp (via Twilio).",
-                  )
-              : t(
-                  "Desactivado · o recibo pode sempre ser descarregado e partilhado manualmente.",
-                )}
+                    "Desactivado · o recibo pode sempre ser descarregado e partilhado manualmente.",
+                  )}
           </div>
         </div>
         <Switch
           on={on}
           label={t(title)}
-          disabled={!rds.canEdit}
+          disabled={!rds.canEdit || (!on && !!rds.notReady?.[channel])}
           onClick={() => rds.toggle(channel)}
           testId={"receipt-" + channel + "-toggle"}
         />
       </div>
-      {rds.canEdit ? (
-        <div
-          style={css(
-            "display:flex;flex-direction:column;gap:9px;padding-left:53px",
-          )}
-        >
-          <div
+      <div
+        data-testid={"receipt-" + channel + "-to"}
+        style={css(
+          "display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding-left:53px;font-size:11px;color:#4A4245",
+        )}
+      >
+        <span style={css("color:#6E6668")}>{t("Enviado para")}</span>
+        {email ? (
+          <b style={css("font-weight:500")}>{t("Email do estudante")}</b>
+        ) : (
+          <select
+            value={rds.recipient}
+            disabled={!rds.canEdit}
+            aria-label={t("Enviado para")}
+            data-testid="receipt-recipient"
+            onChange={(e) => rds.setRecipient(e.target.value)}
             style={css(
-              "display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px",
+              INPUT + ";width:auto;height:32px;cursor:pointer;flex:0 1 auto",
             )}
           >
-            <SenderField
-              label={email ? "Email remetente" : "Número WhatsApp remetente"}
-              value={email ? rds.emailFrom : rds.whatsappFrom}
-              placeholder={
-                email ? "recibos@seu-dominio.co.mz" : "+258 84 000 0000"
-              }
-              disabled={!rds.canEdit}
-              onSave={(value) => rds.saveSender(channel, value)}
-              testId={"receipt-" + channel + "-from"}
-            />
-            {!email ? (
-              <label style={css(LABEL)}>
-                {t("Enviar para")}
-                <select
-                  value={rds.recipient}
-                  data-testid="receipt-recipient"
-                  onChange={(e) => rds.setRecipient(e.target.value)}
-                  style={css(INPUT + ";cursor:pointer")}
-                >
-                  <option value="guardian">
-                    {t("Encarregado (ou o estudante, se não houver)")}
-                  </option>
-                  <option value="student">{t("Estudante")}</option>
-                  <option value="both">{t("Encarregado e estudante")}</option>
-                </select>
-              </label>
-            ) : null}
-          </div>
-          <Credentials provider={email ? "resend" : "twilio"} rds={rds} />
-        </div>
-      ) : null}
+            <option value="guardian">
+              {t("Encarregado (ou o estudante, se não houver)")}
+            </option>
+            <option value="student">{t("Estudante")}</option>
+            <option value="both">{t("Encarregado e estudante")}</option>
+          </select>
+        )}
+      </div>
     </div>
   );
 }
@@ -408,7 +403,7 @@ export function ReceiptDeliverySettings({ rds }: { rds: Record<string, any> }) {
         {rds.centre}
         {" · "}
         {t(
-          "O pagamento é registado na plataforma; o meio de pagamento é gerido fora dela. Depois de cada pagamento é emitido um recibo em PDF.",
+          "O pagamento é registado na plataforma; o meio de pagamento é gerido fora dela. Depois de cada pagamento é emitido um recibo em PDF. Os remetentes e as credenciais de envio são configurados pela administração da plataforma.",
         )}
       </div>
       <Channel rds={rds} channel="email" />

@@ -142,7 +142,7 @@ function context(data: ManagementData, centreId: string) {
   const ops = data.operations as Record<string, any>;
   const centre =
     records.tenants.find((item: any) => item.slug === centreId) ?? {};
-  const fee = Number(centre.fee) || 0;
+  const fee = Number(ops.cs?.enrolmentFee ?? centre.fee) || 0;
   const classes: any[] = [...records.turmas, ...records.pastTurmas];
   const findClass = (id: string) => classes.find((item) => item.id === id);
   const findCourse = (id: string) =>
@@ -214,6 +214,7 @@ function context(data: ManagementData, centreId: string) {
     classStudents,
     classLabel,
     findClass,
+    courses: records.courses as any[],
   };
 }
 
@@ -306,10 +307,10 @@ function teacherSummary(ctx: Context, teacher: string, teacherId?: string) {
       cls,
       count: ctx
         .classStudents(cls)
-        .filter(
-          (student) =>
-            gradeSummary(cls.id, student.id, ctx.ops).result ===
-            "awaiting_exam",
+        .filter((student) =>
+          ["awaiting_exam", "resit"].includes(
+            gradeSummary(cls, student.id, ctx.ops, ctx.courses).result,
+          ),
         ).length,
     }))
     .filter((entry) => entry.count > 0)
@@ -398,10 +399,10 @@ function moduleAlerts(
       (cls) =>
         ctx
           .classStudents(cls)
-          .filter(
-            (student) =>
-              gradeSummary(cls.id, student.id, ctx.ops).result ===
-              "awaiting_exam",
+          .filter((student) =>
+            ["awaiting_exam", "resit"].includes(
+              gradeSummary(cls, student.id, ctx.ops, ctx.courses).result,
+            ),
           ).length,
     ),
   );
@@ -737,12 +738,12 @@ function academicReport(ctx: Context, { months }: ReportPeriod) {
   const rows = ctx.records.turmas.map((cls: any) => {
     const enrolled = ctx.classStudents(cls);
     const grades = enrolled.map((student) =>
-      gradeSummary(cls.id, student.id, ctx.ops),
+      gradeSummary(cls, student.id, ctx.ops, ctx.courses),
     );
     const finals = grades.filter((grade) => grade.final !== null);
     const averages = grades
       .map((grade) => grade.average)
-      .filter((value) => !isNaN(value));
+      .filter((value) => value !== null);
     const rates = enrolled
       .map((student) => attendanceRate(student.id, ctx.ops, cls.id))
       .filter((rate) => rate !== null);

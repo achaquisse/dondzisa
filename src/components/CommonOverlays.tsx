@@ -3,6 +3,7 @@ import { css } from "../style.ts";
 import { ClassOptionCard } from "./ClassOptionCard.tsx";
 import { display } from "./render.ts";
 import { StudentPhoto } from "./StudentPhoto.tsx";
+import { StudentInfoForm } from "./StudentInfoForm.tsx";
 import { DiscountEditor } from "./DiscountEditor.tsx";
 import { BrandLogo } from "./BrandLogo.tsx";
 import { LIMITS } from "../data/inputRules.ts";
@@ -547,10 +548,14 @@ export function CommonOverlays({ v }) {
                         key={$index}
                         className="om-456ccd393d"
                         onClick={t.onClick}
+                        aria-disabled={t.blocked}
                         style={css(
                           "display:flex;align-items:center;gap:11px;padding:11px 12px;border:1.5px solid " +
                             (t.bd ?? "") +
-                            ";background:#fff;border-radius:14px;cursor:pointer;text-align:left;transition:all .18s ease",
+                            ";background:#fff;border-radius:14px;cursor:pointer;text-align:left;transition:all .18s ease" +
+                            (t.blocked
+                              ? ";opacity:.55;cursor:not-allowed"
+                              : ""),
                         )}
                       >
                         <div style={css("flex:1;min-width:0")}>
@@ -645,7 +650,9 @@ export function CommonOverlays({ v }) {
                     onChange={v.onActRefund}
                     style={css("width:16px;height:16px;accent-color:#1F1A1C")}
                   />
-                  {translateUi("Anular propinas futuras (a partir de Outubro)")}
+                  {translateUi(
+                    "Anular mensalidades futuras (a partir de Outubro)",
+                  )}
                 </label>
               ) : null}
               {v.actAskRefund ? (
@@ -912,7 +919,7 @@ export function CommonOverlays({ v }) {
           >
             <div
               style={css(
-                "pointer-events:auto;width:100%;max-width:560px;max-height:calc(100vh - 28px);overflow-y:auto;background:#fff;border-radius:26px;padding:21px;display:flex;flex-direction:column;gap:16px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45);animation:pop .32s cubic-bezier(.2,.8,.2,1) backwards",
+                "pointer-events:auto;width:100%;max-width:620px;max-height:calc(100vh - 28px);overflow-y:auto;background:#fff;border-radius:26px;padding:21px;display:flex;flex-direction:column;gap:16px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45);animation:pop .32s cubic-bezier(.2,.8,.2,1) backwards",
               )}
             >
               <div
@@ -952,73 +959,7 @@ export function CommonOverlays({ v }) {
                   </span>
                 </button>
               </div>
-              <div
-                style={css(
-                  "display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px",
-                )}
-              >
-                <label
-                  style={css("display:flex;flex-direction:column;gap:5px")}
-                >
-                  <span style={css("font-size:11px;color:#4A4245")}>
-                    {translateUi("Género")}
-                  </span>
-                  <select
-                    className="om-af5a0dda1a om-085f976b12"
-                    value={v.eiGender}
-                    onChange={v.onEiGender}
-                    style={css(
-                      "height:40px;border:1px solid transparent;background:#F5F2F3;border-radius:12px;padding:0 12px;width:100%;transition:all .18s ease",
-                    )}
-                  >
-                    <option>{translateUi("Feminino")}</option>
-                    <option>{translateUi("Masculino")}</option>
-                  </select>
-                </label>
-                {(v.eiFields || []).map((f, $index) => {
-                  return (
-                    <label
-                      key={$index}
-                      style={css("display:flex;flex-direction:column;gap:5px")}
-                    >
-                      <span style={css("font-size:11px;color:#4A4245")}>
-                        {display(f.label)}
-                      </span>
-                      <input
-                        type={f.type}
-                        maxLength={f.max}
-                        className="om-af5a0dda1a om-085f976b12"
-                        value={f.value}
-                        onChange={f.onChange}
-                        placeholder={f.ph}
-                        style={css(
-                          "height:40px;border:1px solid transparent;background:#F5F2F3;border-radius:12px;padding:0 12px;width:100%;transition:all .18s ease",
-                        )}
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-              {v.eiMinor ? (
-                <div
-                  data-testid="profile-guardian-note"
-                  style={css(
-                    "display:flex;gap:7px;align-items:center;padding:9px 11px;border-radius:12px;background:#FFF8E8;color:#8A4B00;font-size:11px",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:16px;line-height:1",
-                    )}
-                  >
-                    family_restroom
-                  </span>
-                  {translateUi(
-                    "Estudante menor de idade: o nome e o telefone do encarregado de educação são obrigatórios.",
-                  )}
-                </div>
-              ) : null}
+              <StudentInfoForm v={v} />
               <div
                 style={css(
                   "display:flex;justify-content:flex-end;gap:7px;flex-wrap:wrap",
@@ -1303,189 +1244,6 @@ export function CommonOverlays({ v }) {
                     {translateUi("Guardar documento")}
                   </button>
                 ) : null}
-              </div>
-            </div>
-          </div>
-        </>
-      ) : null}
-      {v.certOpen ? (
-        <>
-          <div
-            onClick={v.closeCert}
-            style={css(
-              "position:fixed;inset:0;z-index:84;background:rgba(31,26,28,.32);backdrop-filter:blur(5px);animation:fade .2s ease backwards",
-            )}
-          />
-          <div
-            style={css(
-              "position:fixed;inset:0;z-index:85;display:grid;place-items:center;padding:14px;pointer-events:none",
-            )}
-          >
-            <div
-              style={css(
-                "pointer-events:auto;width:100%;max-width:665px;max-height:calc(100vh - 28px);overflow-y:auto;background:#fff;border-radius:26px;padding:21px;display:flex;flex-direction:column;gap:16px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45);animation:pop .32s cubic-bezier(.2,.8,.2,1) backwards",
-              )}
-            >
-              <div
-                style={css(
-                  "display:flex;justify-content:space-between;align-items:flex-start;gap:11px",
-                )}
-              >
-                <div style={css("min-width:0")}>
-                  <div
-                    style={css(
-                      "font-size:18px;font-weight:600;letter-spacing:-.01em",
-                    )}
-                  >
-                    {translateUi("Certificado")}
-                  </div>
-                  <div
-                    style={css(
-                      "font-size:11px;color:#7A7174;margin-top:2px;text-wrap:pretty",
-                    )}
-                  >
-                    {display(v.cert.no)}
-                  </div>
-                </div>
-                <button
-                  className="om-d8532bcb09"
-                  onClick={v.closeCert}
-                  style={css(
-                    "border:0;background:#F4F0F1;border-radius:50%;width:35px;height:35px;cursor:pointer;display:grid;place-items:center;flex-shrink:0;transition:all .18s ease",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:18px;line-height:1;",
-                    )}
-                  >
-                    {translateUi("close")}
-                  </span>
-                </button>
-              </div>
-              <div
-                style={css(
-                  "position:relative;background:#fff;border-radius:16px;padding:clamp(19px,4vw,39px) clamp(16px,4vw,35px);border:1px solid #EFEAEB;box-shadow:inset 0 0 0 7px #FBF8F8,inset 0 0 0 8px #EADFE2;text-align:center;display:flex;flex-direction:column;align-items:center;gap:9px",
-                )}
-              >
-                <BrandLogo size={40} />
-                <div
-                  style={css(
-                    "font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:#8A8083;margin-top:9px",
-                  )}
-                >
-                  {translateUi("Certificado de conclusão")}
-                </div>
-                <div style={css("font-size:12px;color:#6E6668")}>
-                  {translateUi("Certifica-se que")}
-                </div>
-                <div
-                  style={css(
-                    "font-size:clamp(19px,4vw,28px);font-weight:600;letter-spacing:-.02em",
-                  )}
-                >
-                  {display(v.cert.name)}
-                </div>
-                <div
-                  style={css(
-                    "font-size:12px;color:#4A4245;max-width:403px;text-wrap:pretty;line-height:1.5",
-                  )}
-                >
-                  {translateUi("concluiu com aproveitamento o curso de") + " "}
-                  {display(v.cert.course)}
-                  {" " + translateUi("—") + " "}
-                  {display(v.cert.level)}
-                  {translateUi(", no período") + " "}
-                  {display(v.cert.period)}
-                  {translateUi(", com a classificação final de")}
-                </div>
-                <div
-                  style={css(
-                    "font-size:26px;font-weight:600;color:#D9123F;letter-spacing:-.02em",
-                  )}
-                >
-                  {display(v.cert.grade)}
-                  {" " + translateUi("valores")}
-                </div>
-                <div style={css("font-size:11px;color:#6E6668")}>
-                  {translateUi("Matola,") + " "}
-                  {display(v.cert.date)}
-                </div>
-                <div
-                  style={css(
-                    "display:grid;grid-template-columns:1fr 1fr;gap:28px;width:100%;max-width:403px;margin-top:19px",
-                  )}
-                >
-                  <div>
-                    <div
-                      style={css(
-                        "border-top:1px solid #1F1A1C;padding-top:5px;font-size:11px",
-                      )}
-                    >
-                      {display(v.cert.prof)}
-                    </div>
-                    <div style={css("font-size:10px;color:#8A8083")}>
-                      {translateUi("Professor")}
-                    </div>
-                  </div>
-                  <div>
-                    <div
-                      style={css(
-                        "border-top:1px solid #1F1A1C;padding-top:5px;font-size:11px",
-                      )}
-                    >
-                      {translateUi("Américo Chaquisse")}
-                    </div>
-                    <div style={css("font-size:10px;color:#8A8083")}>
-                      {translateUi("Director do centro")}
-                    </div>
-                  </div>
-                </div>
-                <div
-                  style={css(
-                    "position:absolute;bottom:12px;right:18px;font-size:9px;color:#B5ABAE;font-family:ui-monospace,monospace",
-                  )}
-                >
-                  {display(v.cert.no)}
-                </div>
-              </div>
-              <div
-                style={css(
-                  "display:flex;justify-content:flex-end;gap:7px;flex-wrap:wrap",
-                )}
-              >
-                <button
-                  className="om-68465076a1 om-121e9873ad"
-                  onClick={v.printCert}
-                  style={css(
-                    "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;height:40px;padding:0 16px;font-weight:500;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:16px;line-height:1;",
-                    )}
-                  >
-                    {translateUi("print")}
-                  </span>
-                  {translateUi("Imprimir")}
-                </button>
-                <button
-                  className="om-f2f98c58d1 om-121e9873ad"
-                  onClick={v.downloadCert}
-                  style={css(
-                    "background:#D9123F;color:#fff;border:0;border-radius:999px;height:40px;padding:0 18px;font-weight:500;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 7px 16px -7px rgba(217,18,63,.6);transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:16px;line-height:1;",
-                    )}
-                  >
-                    {translateUi("download")}
-                  </span>
-                  {translateUi("Descarregar PDF")}
-                </button>
               </div>
             </div>
           </div>
@@ -1797,6 +1555,127 @@ export function CommonOverlays({ v }) {
           </div>
         </>
       ) : null}
+      {v.pMulti?.isOpen ? (
+        <div
+          style={css(
+            "position:fixed;inset:0;background:rgba(31,26,28,.32);backdrop-filter:blur(5px);z-index:80;display:grid;place-items:center;padding:14px;animation:fade .2s ease backwards",
+          )}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={translateUi("Pagamento múltiplo")}
+            data-testid="multi-pay-dialog"
+            style={css(
+              "background:#fff;border-radius:26px;animation:pop .32s cubic-bezier(.2,.8,.2,1) backwards;width:100%;max-width:443px;max-height:calc(100vh - 28px);overflow-y:auto;overscroll-behavior:contain;padding:19px;display:flex;flex-direction:column;gap:14px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45)",
+            )}
+          >
+            <div
+              style={css(
+                "display:flex;justify-content:space-between;align-items:flex-start",
+              )}
+            >
+              <div>
+                <div style={css("font-weight:600;font-size:16px")}>
+                  {translateUi("Pagamento múltiplo")}
+                </div>
+                <div style={css("font-size:11px;color:#6E6668")}>
+                  {display(v.pMulti.name)}
+                  {" · "}
+                  {display(v.pMulti.label)}
+                </div>
+              </div>
+              <button
+                className="om-a9621c5dfb om-121e9873ad"
+                onClick={v.pMulti.close}
+                aria-label={translateUi("Fechar")}
+                style={css(
+                  "border:0;background:#F4F0F1;border-radius:50%;width:35px;height:35px;cursor:pointer;display:grid;place-items:center",
+                )}
+              >
+                <span
+                  style={css(
+                    "font-family:'Material Symbols Rounded';font-size:16px",
+                  )}
+                >
+                  close
+                </span>
+              </button>
+            </div>
+            <div
+              style={css(
+                "border-radius:11px;background:#FBF8F8;display:flex;flex-direction:column",
+              )}
+            >
+              {(v.pMulti.items || []).map((item, index) => (
+                <div
+                  key={item.k}
+                  style={css(
+                    "padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:9px" +
+                      (index ? ";border-top:1px solid #F1ECED" : ""),
+                  )}
+                >
+                  <div style={css("min-width:0")}>
+                    <div style={css("font-weight:500;font-size:12px")}>
+                      {display(item.item)}
+                    </div>
+                    <div style={css("font-size:11px;color:#6E6668")}>
+                      {display(item.sub)}
+                    </div>
+                    {item.fineL ? (
+                      <div style={css("font-size:11px;color:#8A4B00")}>
+                        {display(item.fineL)}
+                      </div>
+                    ) : null}
+                  </div>
+                  <b style={css("font-weight:600;white-space:nowrap")}>
+                    {display(item.amtL)}
+                  </b>
+                </div>
+              ))}
+            </div>
+            <div
+              style={css(
+                "display:flex;justify-content:space-between;align-items:center;gap:9px;padding:0 2px;font-size:13px",
+              )}
+            >
+              <span style={css("color:#4A4245")}>
+                {translateUi("Total a pagar")}
+              </span>
+              <b
+                data-testid="multi-pay-total"
+                style={css("font-size:18px;font-weight:600")}
+              >
+                {display(v.pMulti.totalL)}
+              </b>
+            </div>
+            <ReceiptDeliveryNote text={v.receiptDeliveryNote} />
+            <div
+              style={css(
+                "display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap",
+              )}
+            >
+              <button
+                className="om-2b6c6464b2 om-121e9873ad"
+                onClick={v.pMulti.confirm}
+                data-testid="multi-pay-confirm"
+                style={css(
+                  "background:#D9123F;color:#fff;border:0;border-radius:999px;padding:10px 16px;font-weight:500;cursor:pointer;display:inline-flex;gap:5px;align-items:center;box-shadow:0 7px 16px -7px rgba(217,18,63,.65)",
+                )}
+              >
+                <span
+                  style={css(
+                    "font-family:'Material Symbols Rounded';font-size:16px",
+                  )}
+                >
+                  check
+                </span>
+                {translateUi("Confirmar pagamento")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {v.payOpen ? (
         <div
           style={css(
@@ -1880,36 +1759,12 @@ export function CommonOverlays({ v }) {
                 </b>
               </div>
             ) : null}
-            <label style={css("display:flex;flex-direction:column;gap:5px")}>
-              <span style={css("font-size:11px;color:#4A4245")}>
-                {translateUi("Referência da transacção")}
-              </span>
-              <input
-                maxLength={LIMITS.paymentReference}
-                className="om-af5a0dda1a om-bc94bb4ee8"
-                value={v.payRefV}
-                onChange={v.onPayRef}
-                placeholder={translateUi("Ex.: 9KD72HXA1")}
-                style={css(
-                  "height:40px;border:1px solid transparent;background:#F7F4F5;border-radius:12px;padding:0 11px;transition:all .18s ease",
-                )}
-              />
-            </label>
             <ReceiptDeliveryNote text={v.receiptDeliveryNote} />
             <div
               style={css(
-                "display:flex;gap:7px;justify-content:space-between;flex-wrap:wrap",
+                "display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap",
               )}
             >
-              <button
-                className="om-a9621c5dfb om-121e9873ad"
-                onClick={v.cancelCharge}
-                style={css(
-                  "background:transparent;color:#B50F35;border:0;padding:10px 4px;cursor:pointer;font-weight:500;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                )}
-              >
-                {translateUi("Anular cobrança")}
-              </button>
               <button
                 className="om-2b6c6464b2 om-121e9873ad"
                 onClick={v.confirmPay}
@@ -1925,125 +1780,6 @@ export function CommonOverlays({ v }) {
                   {translateUi("check")}
                 </span>
                 {translateUi("Confirmar pagamento")}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-      {v.enrollOpen ? (
-        <div
-          style={css(
-            "position:fixed;inset:0;background:rgba(31,26,28,.32);backdrop-filter:blur(5px);z-index:80;display:grid;place-items:center;padding:14px;animation:fade .2s ease backwards",
-          )}
-        >
-          <div
-            style={css(
-              "background:#fff;border-radius:26px;animation:pop .32s cubic-bezier(.2,.8,.2,1) backwards;width:100%;max-width:490px;max-height:90vh;overflow:auto;padding:19px;display:flex;flex-direction:column;gap:14px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45)",
-            )}
-          >
-            <div
-              style={css(
-                "display:flex;justify-content:space-between;align-items:flex-start",
-              )}
-            >
-              <div>
-                <div style={css("font-weight:600;font-size:16px")}>
-                  {translateUi("Inscrever em nova turma")}
-                </div>
-                <div style={css("font-size:11px;color:#6E6668")}>
-                  {display(v.p.name)}
-                  {" " + translateUi("·") + " "}
-                  {display(v.p.code)}
-                </div>
-              </div>
-              <button
-                className="om-a9621c5dfb om-121e9873ad"
-                onClick={v.closeEnroll}
-                style={css(
-                  "border:0;background:#F4F0F1;border-radius:50%;width:35px;height:35px;cursor:pointer;display:grid;place-items:center;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                )}
-              >
-                <span
-                  style={css(
-                    "font-family:'Material Symbols Rounded';font-size:16px",
-                  )}
-                >
-                  {translateUi("close")}
-                </span>
-              </button>
-            </div>
-            <div
-              style={css(
-                "display:grid;grid-template-columns:repeat(auto-fill,minmax(193px,1fr));gap:9px",
-              )}
-            >
-              {(v.enrollTurmas || []).map((t) => (
-                <ClassOptionCard key={t.id} t={t} />
-              ))}
-            </div>
-            <div
-              style={css(
-                "display:flex;flex-direction:column;gap:7px;padding:12px;border:1px solid #EFEAEB;border-radius:18px",
-              )}
-            >
-              <div
-                style={css(
-                  "display:flex;justify-content:space-between;gap:9px",
-                )}
-              >
-                <span style={css("color:#6E6668")}>
-                  {translateUi("Taxa de matrícula")}
-                </span>
-                <span
-                  style={css(
-                    "color:#1E6B43;display:inline-flex;align-items:center;gap:4px",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:14px",
-                    )}
-                  >
-                    {translateUi("check_circle")}
-                  </span>
-                  {translateUi("Incluída na matrícula · 0 MT")}
-                </span>
-              </div>
-              <div style={css("display:flex;justify-content:space-between")}>
-                <span style={css("color:#6E6668")}>
-                  {translateUi("1ª propina mensal")}
-                </span>
-                <span>{display(v.enrollFee)}</span>
-              </div>
-              <div
-                style={css(
-                  "display:flex;justify-content:space-between;padding-top:7px;border-top:1px solid #F4F0F1;font-weight:600",
-                )}
-              >
-                <span>{translateUi("Total")}</span>
-                <span>{display(v.enrollFee)}</span>
-              </div>
-            </div>
-            <div style={css("display:flex;justify-content:flex-end;gap:7px")}>
-              <button
-                className="om-445d9d1e8b om-121e9873ad"
-                onClick={v.closeEnroll}
-                style={css(
-                  "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;padding:10px 16px;font-weight:500;cursor:pointer;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                )}
-              >
-                {translateUi("Cancelar")}
-              </button>
-              <button
-                className="om-2b6c6464b2 om-121e9873ad"
-                onClick={v.confirmEnroll}
-                disabled={!v.enrollCanConfirm}
-                style={css(
-                  "background:#D9123F;color:#fff;border:0;border-radius:999px;padding:10px 16px;font-weight:500;cursor:pointer;box-shadow:0 7px 16px -7px rgba(217,18,63,.65);transition:all .2s cubic-bezier(.2,.8,.2,1)" +
-                    (v.enrollCanConfirm ? "" : ";opacity:.45;cursor:default"),
-                )}
-              >
-                {translateUi("Inscrever")}
               </button>
             </div>
           </div>

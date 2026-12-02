@@ -585,7 +585,7 @@ export function createMockData() {
         name: "Yolanda Mabunda",
         email: "yolanda@omniscience.co.mz",
         role: "Secretaria",
-        access: ["Estudantes", "Propinas", "Explicação 9ª Classe"],
+        access: ["Estudantes", "Mensalidades", "Explicação 9ª Classe"],
         last: "Há 2 h",
       },
       {

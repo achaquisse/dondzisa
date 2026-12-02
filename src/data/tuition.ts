@@ -1,5 +1,5 @@
 /**
- * Monthly tuition (propinas).
+ * Monthly tuition (mensalidades).
  *
  * The tuition of a course is its monthly price (`course.price`). Every
  * enrolment in a class is charged one tuition per month of the class period
@@ -167,7 +167,7 @@ export type TuitionMonth = {
   month: number;
   /** Due date (ISO). */
   due: string;
-  /** "Propina de Outubro 2026". */
+  /** "Mensalidade de Outubro 2026". */
   label: string;
 };
 
@@ -201,7 +201,7 @@ export function tuitionMonths(
       year: y,
       month: m,
       due: `${y}-${pad(m)}-${pad(Math.min(rules.dueDay, daysIn(y, m)))}`,
-      label: `Propina de ${MONTH_NAMES_LONG[m - 1]} ${y}`,
+      label: `Mensalidade de ${MONTH_NAMES_LONG[m - 1]} ${y}`,
     });
     m++;
     if (m > 12) {

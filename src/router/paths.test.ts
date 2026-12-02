@@ -20,8 +20,10 @@ test("every app path resolves to its screen", () => {
     ["/students/s1", "students"],
     ["/courses/c1", "courses"],
     ["/courses/classes/t1", "courses"],
-    ["/attendance/t1", "attendance"],
-    ["/grades/t1", "grades"],
+    // Older attendance and grades links open the class.
+    ["/attendance", "courses"],
+    ["/attendance/t1", "courses"],
+    ["/grades/t1", "courses"],
     ["/reports/acad", "reports"],
     ["/settings/roles", "settings"],
   ])

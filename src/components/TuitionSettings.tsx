@@ -11,7 +11,7 @@ const LABEL =
   "display:flex;flex-direction:column;gap:4px;font-size:11px;color:#4A4245;flex:1 1 150px;min-width:0";
 
 /** A number saved when it loses focus (or on Enter). */
-function NumberField({
+export function NumberField({
   label,
   hint,
   value,
@@ -125,13 +125,13 @@ export function TuitionSettings({ ts }: { ts: Record<string, any> }) {
       )}
     >
       <div style={css("font-size:14px;font-weight:600")}>
-        {t("Propinas e multas")}
+        {t("Mensalidades e multas")}
       </div>
       <div style={css("font-size:11px;color:#6E6668;text-wrap:pretty")}>
         {ts.centre}
         {" · "}
         {t(
-          "As propinas são mensais: o valor é o do curso e são geradas na inscrição do estudante numa turma, para todos os meses da turma, o que permite pagar adiantado.",
+          "O valor da mensalidade é o do curso. As mensalidades são geradas na inscrição do estudante numa turma, para todos os meses da turma, o que permite pagar adiantado.",
         )}
       </div>
       <div
@@ -141,7 +141,7 @@ export function TuitionSettings({ ts }: { ts: Record<string, any> }) {
       >
         <NumberField
           label="Dia limite de pagamento"
-          hint="Cada propina vence neste dia do mês."
+          hint="Cada mensalidade vence neste dia do mês."
           value={ts.dueDay}
           min={1}
           max={28}
@@ -210,7 +210,7 @@ export function TuitionSettings({ ts }: { ts: Record<string, any> }) {
           style={css("display:flex;gap:11px;flex-wrap:wrap;padding:9px 0 4px")}
         >
           <NumberField
-            label="Multa (% da propina)"
+            label="Multa (% da mensalidade)"
             value={ts.finePercent}
             min={0}
             max={100}
@@ -231,6 +231,31 @@ export function TuitionSettings({ ts }: { ts: Record<string, any> }) {
           />
         </div>
       ) : null}
+      <div
+        style={css(
+          "font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#8A8083;padding-top:12px",
+        )}
+      >
+        {t("Lembretes")}
+      </div>
+      {/* Payment reminders: not available yet, so always off. */}
+      <Row
+        icon="sms"
+        tone="background:#EEF0F4;color:#4A5160"
+        title={t("Lembretes aos encarregados em atraso")}
+        sub={t(
+          "Brevemente · enviar lembretes de pagamento aos encarregados dos estudantes com mensalidades em atraso.",
+        )}
+      >
+        <Switch
+          on={false}
+          label={t("Lembretes aos encarregados em atraso")}
+          disabled
+          onClick={() => {}}
+          testId="payment-reminders-toggle"
+          title={t("Ainda não disponível")}
+        />
+      </Row>
     </div>
   );
 }

@@ -18,8 +18,7 @@ Feature: Mobile layout
   Scenario: Module menu is available on mobile
     Given I am signed in as "secretária"
     Then the sidebar menu should contain exactly:
-      | Início       |
-      | Inscrições   |
+      | Estudantes   |
       | Mensalidades |
       | Presenças    |
       | Avaliações   |
@@ -27,6 +26,6 @@ Feature: Mobile layout
       | Despesas     |
       | Relatórios   |
       | Definições   |
-    When I click "Inscrições" in the sidebar
+    When I click "Estudantes" in the sidebar
     Then I should be on the URL "/students"
     And the page should not scroll horizontally

@@ -12,7 +12,6 @@ import {
   NO_CENTRE,
   onUnauthorized,
   fetchMessagingCredentials,
-  saveMessagingCredentials,
   scanDocument,
   sendReceipt,
   signOut,
@@ -266,14 +265,6 @@ export function Management() {
       load: () =>
         fetchMessagingCredentials(
           listPath("/messaging-credentials", loadedCentre.current ?? ""),
-        ),
-      save: (provider: string, values: Record<string, string> | null) =>
-        saveMessagingCredentials(
-          listPath(
-            "/messaging-credentials/" + provider,
-            loadedCentre.current ?? "",
-          ),
-          values,
         ),
     }),
     [],

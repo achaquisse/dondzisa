@@ -789,17 +789,20 @@ export function AdministrationOverlays({ v }) {
                   {[
                     {
                       field: "price",
-                      label: "Propina mensal (MZN)",
+                      label: "Mensalidade (MZN)",
                       min: IR.coursePrice.minimum,
                       max: IR.coursePrice.maximum,
                       step: 1,
+                      required: true,
                     },
                     {
                       field: "months",
-                      label: "Duração (meses)",
+                      label: "Duração recomendada (meses)",
                       min: IR.courseMonths.minimum,
                       max: IR.courseMonths.maximum,
                       step: 1,
+                      required: false,
+                      placeholder: "Opcional",
                     },
                   ].map((field) => (
                     <label
@@ -810,12 +813,17 @@ export function AdministrationOverlays({ v }) {
                     >
                       {translateUi(field.label)}
                       <input
-                        required
+                        required={field.required}
                         type="number"
                         inputMode="numeric"
                         min={field.min}
                         max={field.max}
                         step={field.step}
+                        placeholder={
+                          field.placeholder
+                            ? translateUi(field.placeholder)
+                            : undefined
+                        }
                         data-testid={"course-" + field.field}
                         value={v.catalogForm[field.field] || ""}
                         onChange={v.onCatalogField(field.field)}
@@ -831,7 +839,7 @@ export function AdministrationOverlays({ v }) {
                     )}
                   >
                     {translateUi(
-                      "A propina é mensal: cada inscrição numa turma deste curso gera uma propina por mês do período da turma.",
+                      "Cada inscrição numa turma deste curso gera uma mensalidade por mês do período da turma. A duração recomendada é sugerida ao criar turmas; a duração efectiva é definida pelo período de cada turma.",
                     )}
                   </div>
                 </div>
@@ -1450,7 +1458,7 @@ export function AdministrationOverlays({ v }) {
                       "font-size:18px;font-weight:600;letter-spacing:-.01em",
                     )}
                   >
-                    {translateUi("Nova turma")}
+                    {translateUi(v.turmaTitle)}
                   </div>
                   <div style={css("font-size:11px;color:#7A7174")}>
                     {translateUi(
@@ -1489,6 +1497,14 @@ export function AdministrationOverlays({ v }) {
                     className="om-af5a0dda1a om-bc94bb4ee8"
                     value={v.turmaForm.course || ""}
                     onChange={v.onTurmaField("course")}
+                    disabled={v.turmaCourseLocked}
+                    title={
+                      v.turmaCourseLocked
+                        ? translateUi(
+                            "O curso não pode ser alterado numa turma com estudantes inscritos",
+                          )
+                        : undefined
+                    }
                     style={css(
                       "height:40px;border:1px solid transparent;background:#F5F2F3;border-radius:12px;padding:0 12px;width:100%;transition:all .18s ease",
                     )}
@@ -1678,6 +1694,30 @@ export function AdministrationOverlays({ v }) {
                     )}
                   />
                 </label>
+                {v.turmaRecMonths ? (
+                  <div
+                    data-testid="turma-recommended-duration"
+                    style={css(
+                      "grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:11px;color:#6E6668;text-wrap:pretty",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={css(
+                        "font-family:'Material Symbols Rounded';font-size:15px;line-height:1;color:#B50F35",
+                      )}
+                    >
+                      schedule
+                    </span>
+                    <span>
+                      {display(v.turmaRecMonths)}
+                      {" · "}
+                      {translateUi(
+                        "a data de fim é sugerida a partir da data de início e pode ser alterada.",
+                      )}
+                    </span>
+                  </div>
+                ) : null}
               </div>
               <div style={css("display:flex;justify-content:flex-end;gap:7px")}>
                 <button
@@ -1696,530 +1736,8 @@ export function AdministrationOverlays({ v }) {
                     "background:#D9123F;color:#fff;border:0;border-radius:999px;padding:11px 18px;font-weight:500;cursor:pointer;box-shadow:0 7px 16px -7px rgba(217,18,63,.65);transition:all .2s cubic-bezier(.2,.8,.2,1)",
                   )}
                 >
-                  {translateUi("Criar turma")}
+                  {translateUi(v.turmaSaveL)}
                 </button>
-              </div>
-            </div>
-          </div>
-        </>
-      ) : null}
-      {v.tEditOpen ? (
-        <>
-          <div
-            onClick={v.closeTEdit}
-            style={css(
-              "position:fixed;inset:0;z-index:76;background:rgba(31,26,28,.32);backdrop-filter:blur(5px);animation:fade .2s ease backwards",
-            )}
-          />
-          <div
-            style={css(
-              "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
-            )}
-          >
-            <div
-              style={css(
-                "pointer-events:auto;width:100%;max-width:543px;max-height:calc(100vh - 28px);overflow-y:auto;background:#fff;border-radius:26px;padding:21px;display:flex;flex-direction:column;gap:14px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45);animation:pop .32s cubic-bezier(.2,.8,.2,1) backwards",
-              )}
-            >
-              <div
-                style={css(
-                  "display:flex;justify-content:space-between;align-items:center;gap:11px",
-                )}
-              >
-                <div>
-                  <div
-                    style={css(
-                      "font-size:18px;font-weight:600;letter-spacing:-.01em",
-                    )}
-                  >
-                    {translateUi("Configurar testes")}
-                  </div>
-                  <div style={css("font-size:11px;color:#7A7174")}>
-                    {display(v.tEditCourse)}
-                    {" " +
-                      translateUi("· aplica-se a todas as turmas do curso")}
-                  </div>
-                </div>
-                <button
-                  className="om-d8532bcb09"
-                  onClick={v.closeTEdit}
-                  style={css(
-                    "border:0;background:#F4F0F1;border-radius:50%;width:35px;height:35px;cursor:pointer;display:grid;place-items:center;flex-shrink:0;transition:all .18s ease",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:18px;line-height:1",
-                    )}
-                  >
-                    {translateUi("close")}
-                  </span>
-                </button>
-              </div>
-              <div style={css("display:flex;flex-direction:column;gap:9px")}>
-                <div
-                  style={css(
-                    "display:grid;grid-template-columns:minmax(0,1fr) 112px 84px 35px;gap:9px;font-size:11px;color:#6E6668;padding:0 2px",
-                  )}
-                >
-                  <div>{translateUi("Tipo")}</div>
-                  <div>{translateUi("Quantidade")}</div>
-                  <div>{translateUi("Peso total")}</div>
-                  <div />
-                </div>
-                {(v.teRows || []).map((r, $index) => {
-                  const v171 = {
-                    ...v,
-                    r,
-                    $index,
-                  };
-                  return (
-                    <div
-                      key={$index}
-                      style={css(
-                        "display:grid;grid-template-columns:minmax(0,1fr) 112px 84px 35px;gap:9px;align-items:center",
-                      )}
-                    >
-                      <div style={css("position:relative")}>
-                        <select
-                          className="om-af5a0dda1a om-bc94bb4ee8"
-                          value={v171.r.type}
-                          onChange={v171.r.onType}
-                          style={css(
-                            "appearance:none;-webkit-appearance:none;height:40px;width:100%;padding:0 30px 0 12px;font:inherit;cursor:pointer;border:1px solid transparent;background:#F5F2F3;border-radius:12px;transition:all .18s ease",
-                          )}
-                        >
-                          {(v171.r.types || []).map((o, $index) => {
-                            const v172 = {
-                              ...v171,
-                              o,
-                              $index,
-                            };
-                            return (
-                              <option key={$index} value={v172.o.o}>
-                                {display(v172.o.o)}
-                              </option>
-                            );
-                          })}
-                        </select>
-                        <span
-                          style={css(
-                            "position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none;font-family:'Material Symbols Rounded';font-size:18px;color:#6E6668",
-                          )}
-                        >
-                          {translateUi("expand_more")}
-                        </span>
-                      </div>
-                      <div
-                        style={css(
-                          "display:flex;align-items:center;justify-content:space-between;height:40px;background:#F5F2F3;border-radius:12px;padding:0 4px",
-                        )}
-                      >
-                        <button
-                          className="om-f40940a391"
-                          onClick={v171.r.dec}
-                          title={translateUi("Menos")}
-                          style={css(
-                            "border:0;background:transparent;width:33px;height:33px;border-radius:9px;cursor:pointer;display:grid;place-items:center;opacity:" +
-                              (v171.r.decOp ?? "") +
-                              ";transition:all .15s ease",
-                          )}
-                        >
-                          <span
-                            style={css(
-                              "font-family:'Material Symbols Rounded';font-size:16px",
-                            )}
-                          >
-                            {translateUi("remove")}
-                          </span>
-                        </button>
-                        <span style={css("font-weight:600")}>
-                          {display(v171.r.qty)}
-                        </span>
-                        <button
-                          className="om-f40940a391"
-                          onClick={v171.r.inc}
-                          title={translateUi("Mais")}
-                          style={css(
-                            "border:0;background:transparent;width:33px;height:33px;border-radius:9px;cursor:pointer;display:grid;place-items:center;transition:all .15s ease",
-                          )}
-                        >
-                          <span
-                            style={css(
-                              "font-family:'Material Symbols Rounded';font-size:16px",
-                            )}
-                          >
-                            {translateUi("add")}
-                          </span>
-                        </button>
-                      </div>
-                      <div style={css("position:relative")}>
-                        <input
-                          maxLength={3}
-                          className="om-af5a0dda1a om-bc94bb4ee8"
-                          value={v171.r.peso}
-                          onChange={v171.r.onPeso}
-                          inputMode="numeric"
-                          placeholder={translateUi("0")}
-                          style={css(
-                            "height:40px;width:100%;padding:0 26px 0 12px;font:inherit;border:1px solid transparent;background:#F5F2F3;border-radius:12px;transition:all .18s ease",
-                          )}
-                        />
-                        <span
-                          style={css(
-                            "position:absolute;right:11px;top:50%;transform:translateY(-50%);color:#6E6668;pointer-events:none",
-                          )}
-                        >
-                          {translateUi("%")}
-                        </span>
-                      </div>
-                      <button
-                        className="om-ec4fb52db1"
-                        onClick={v171.r.remove}
-                        title={translateUi("Remover")}
-                        style={css(
-                          "border:0;background:transparent;width:35px;height:35px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;transition:all .15s ease",
-                        )}
-                      >
-                        <span
-                          style={css(
-                            "font-family:'Material Symbols Rounded';font-size:18px",
-                          )}
-                        >
-                          {translateUi("delete")}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
-                <div>
-                  <button
-                    className="om-8a36ac78ce"
-                    onClick={v.addTRow}
-                    style={css(
-                      "border:1px dashed #D6CCCF;background:#fff;color:#4A4245;border-radius:999px;height:35px;padding:0 14px;cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:5px;transition:all .18s ease",
-                    )}
-                  >
-                    <span
-                      style={css(
-                        "font-family:'Material Symbols Rounded';font-size:16px",
-                      )}
-                    >
-                      {translateUi("add")}
-                    </span>
-                    {translateUi("Adicionar tipo de teste")}
-                  </button>
-                </div>
-              </div>
-              <div
-                style={css(
-                  "display:flex;align-items:center;gap:9px;padding:11px 12px;background:#FBF8F8;border-radius:12px;font-size:11px;flex-wrap:wrap",
-                )}
-              >
-                <span style={css("color:#6E6668;flex:1")}>
-                  {display(v.teCount)}
-                </span>
-                {v.teOk ? (
-                  <span
-                    style={css(
-                      "display:inline-flex;align-items:center;gap:4px;color:#1E6B43;font-weight:600",
-                    )}
-                  >
-                    <span
-                      style={css(
-                        "font-family:'Material Symbols Rounded';font-size:16px",
-                      )}
-                    >
-                      {translateUi("check_circle")}
-                    </span>
-                    {translateUi("Total") + " "}
-                    {display(v.teTotal)}
-                  </span>
-                ) : null}
-                {v.teBad ? (
-                  <span
-                    style={css(
-                      "display:inline-flex;align-items:center;gap:4px;color:#B50F35;font-weight:600",
-                    )}
-                  >
-                    <span
-                      style={css(
-                        "font-family:'Material Symbols Rounded';font-size:16px",
-                      )}
-                    >
-                      {translateUi("error")}
-                    </span>
-                    {translateUi("Total") + " "}
-                    {display(v.teTotal)}
-                    {" " + translateUi("·") + " "}
-                    {display(v.teMsg)}
-                  </span>
-                ) : null}
-              </div>
-              <div style={css("display:flex;justify-content:flex-end;gap:7px")}>
-                <button
-                  className="om-68465076a1 om-121e9873ad"
-                  onClick={v.closeTEdit}
-                  style={css(
-                    "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;padding:11px 18px;font-weight:500;cursor:pointer;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                  )}
-                >
-                  {translateUi("Cancelar")}
-                </button>
-                <button
-                  className="om-f2f98c58d1 om-121e9873ad"
-                  onClick={v.saveTEdit}
-                  style={css(
-                    "background:#D9123F;color:#fff;border:0;border-radius:999px;padding:11px 18px;font-weight:500;cursor:pointer;box-shadow:0 7px 16px -7px rgba(217,18,63,.65);transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                  )}
-                >
-                  {translateUi("Guardar plano")}
-                </button>
-              </div>
-            </div>
-          </div>
-        </>
-      ) : null}
-      {v.tdOpen ? (
-        <>
-          <div
-            onClick={v.closeTd}
-            style={css(
-              "position:fixed;inset:0;z-index:76;background:rgba(31,26,28,.32);backdrop-filter:blur(5px);animation:fade .2s ease backwards",
-            )}
-          />
-          <div
-            style={css(
-              "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
-            )}
-          >
-            <div
-              style={css(
-                "pointer-events:auto;width:100%;max-width:490px;max-height:calc(100vh - 28px);overflow-y:auto;background:#fff;border-radius:26px;padding:21px;display:flex;flex-direction:column;gap:18px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45);animation:pop .32s cubic-bezier(.2,.8,.2,1) backwards",
-              )}
-            >
-              <div style={css("display:flex;gap:12px;align-items:flex-start")}>
-                <div
-                  style={css(
-                    "width:42px;height:42px;border-radius:12px;background:#FDECEF;display:grid;place-items:center;flex-shrink:0",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:21px;color:#D9123F",
-                    )}
-                  >
-                    {display(v.td.icon)}
-                  </span>
-                </div>
-                <div
-                  style={css(
-                    "flex:1;min-width:0;display:flex;flex-direction:column;gap:5px",
-                  )}
-                >
-                  <div
-                    style={css(
-                      "font-size:18px;font-weight:600;letter-spacing:-.01em",
-                    )}
-                  >
-                    {display(v.td.name)}
-                  </div>
-                  <div>
-                    <span
-                      style={css(
-                        "display:inline-flex;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:" +
-                          (v.td.stBg ?? "") +
-                          ";color:" +
-                          (v.td.stFg ?? "") +
-                          "",
-                      )}
-                    >
-                      {display(v.td.stL)}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  className="om-d8532bcb09"
-                  onClick={v.closeTd}
-                  style={css(
-                    "border:0;background:#F4F0F1;border-radius:50%;width:35px;height:35px;cursor:pointer;display:grid;place-items:center;flex-shrink:0;transition:all .18s ease",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:18px;line-height:1",
-                    )}
-                  >
-                    {translateUi("close")}
-                  </span>
-                </button>
-              </div>
-              <div
-                style={css(
-                  "display:grid;grid-template-columns:repeat(auto-fill,minmax(131px,1fr));gap:9px",
-                )}
-              >
-                {(v.td.info || []).map((i, $index) => {
-                  return (
-                    <div
-                      key={$index}
-                      style={css(
-                        "background:#FBF8F8;border-radius:12px;padding:9px 12px;display:flex;flex-direction:column;gap:2px",
-                      )}
-                    >
-                      <div style={css("font-size:11px;color:#6E6668")}>
-                        {display(i.k)}
-                      </div>
-                      <div style={css("font-weight:500")}>{display(i.v)}</div>
-                    </div>
-                  );
-                })}
-              </div>
-              <div style={css("display:flex;flex-direction:column;gap:7px")}>
-                <div
-                  style={css(
-                    "display:flex;justify-content:space-between;font-size:11px",
-                  )}
-                >
-                  <span style={css("color:#6E6668")}>
-                    {translateUi("Ocupação")}
-                  </span>
-                  <span style={css("font-weight:600")}>
-                    {display(v.td.occ)}
-                    {" " + translateUi("vagas preenchidas")}
-                  </span>
-                </div>
-                <div
-                  style={css(
-                    "height:7px;border-radius:8px;background:#F4F0F1;overflow:hidden",
-                  )}
-                >
-                  <div
-                    style={css(
-                      "height:100%;width:" +
-                        (v.td.pct ?? "") +
-                        ";background:" +
-                        (v.td.barBg ?? "") +
-                        "",
-                    )}
-                  />
-                </div>
-              </div>
-              <div
-                style={css(
-                  "display:flex;align-items:center;gap:11px;padding:12px;border:1px solid #F1ECED;border-radius:16px;flex-wrap:wrap",
-                )}
-              >
-                {v.tdCanStu ? (
-                  <>
-                    <div style={css("display:flex")}>
-                      {(v.td.preview || []).map((a, $index) => {
-                        return (
-                          <div
-                            key={$index}
-                            style={css(
-                              "width:30px;height:30px;border-radius:50%;background:" +
-                                (a.avBg ?? "") +
-                                ";color:" +
-                                (a.avFg ?? "") +
-                                ";display:grid;place-items:center;font-size:10px;font-weight:600;border:2px solid #fff;margin-right:-7px;overflow:hidden",
-                            )}
-                          >
-                            <StudentPhoto student={a} />
-                          </div>
-                        );
-                      })}
-                      {v.tdHasMore ? (
-                        <div
-                          style={css(
-                            "width:30px;height:30px;border-radius:50%;background:#F1ECED;color:#4A4245;display:grid;place-items:center;font-size:10px;font-weight:600;border:2px solid #fff",
-                          )}
-                        >
-                          {display(v.td.more)}
-                        </div>
-                      ) : null}
-                    </div>
-                    <div
-                      style={css(
-                        "flex:1;min-width:105px;font-size:12px;padding-left:7px",
-                      )}
-                    >
-                      <span style={css("font-weight:600")}>
-                        {display(v.td.stuN)}
-                      </span>
-                      {" " + translateUi("estudantes inscritos")}
-                    </div>
-                    <button
-                      className="om-f2f98c58d1 om-121e9873ad"
-                      onClick={v.tdGoStu}
-                      style={css(
-                        "background:#D9123F;color:#fff;border:0;border-radius:999px;padding:10px 16px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;box-shadow:0 7px 16px -7px rgba(217,18,63,.65);transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                      )}
-                    >
-                      {translateUi("Ver estudantes")}
-                      <span
-                        style={css(
-                          "font-family:'Material Symbols Rounded';font-size:16px",
-                        )}
-                      >
-                        {translateUi("arrow_forward")}
-                      </span>
-                    </button>
-                  </>
-                ) : null}
-                {v.tdNoStu ? (
-                  <>
-                    <span
-                      style={css(
-                        "font-family:'Material Symbols Rounded';font-size:19px;color:#B5ABAE",
-                      )}
-                    >
-                      {translateUi("groups")}
-                    </span>
-                    <div style={css("flex:1;font-size:12px;color:#6E6668")}>
-                      {display(v.tdNoStuMsg)}
-                    </div>
-                  </>
-                ) : null}
-              </div>
-              <div style={css("display:flex;gap:7px;flex-wrap:wrap")}>
-                {v.tdCanCourse ? (
-                  <button
-                    className="om-68465076a1 om-121e9873ad"
-                    onClick={v.tdGoCourse}
-                    style={css(
-                      "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;padding:10px 16px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                    )}
-                  >
-                    <span
-                      style={css(
-                        "font-family:'Material Symbols Rounded';font-size:16px",
-                      )}
-                    >
-                      {translateUi("school")}
-                    </span>
-                    {translateUi("Ver curso")}
-                  </button>
-                ) : null}
-                <div style={css("flex:1")} />
-                {v.td.canCancel ? (
-                  <button
-                    className="om-17278d0c8b"
-                    onClick={v.tdCancel}
-                    style={css(
-                      "background:#fff;color:#B50F35;border:1px solid #F4C6D1;border-radius:999px;padding:10px 16px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:all .2s ease",
-                    )}
-                  >
-                    <span
-                      style={css(
-                        "font-family:'Material Symbols Rounded';font-size:16px",
-                      )}
-                    >
-                      {translateUi("event_busy")}
-                    </span>
-                    {translateUi("Anular turma")}
-                  </button>
-                ) : null}
               </div>
             </div>
           </div>
@@ -2268,9 +1786,13 @@ export function AdministrationOverlays({ v }) {
                 <div
                   style={css("font-size:12px;color:#6E6668;text-wrap:pretty")}
                 >
-                  {translateUi(
-                    "A turma não tem alunos inscritos. Será retirada do horário e deixará de aceitar inscrições. Esta acção não pode ser revertida.",
-                  )}
+                  {v.tcDeletes
+                    ? translateUi(
+                        "A turma nunca teve alunos inscritos. Será eliminada permanentemente e o horário ficará livre. Esta acção não pode ser revertida.",
+                      )
+                    : translateUi(
+                        "A turma não tem alunos inscritos. Será retirada do horário e deixará de aceitar inscrições. Esta acção não pode ser revertida.",
+                      )}
                 </div>
               </div>
               <div style={css("display:flex;justify-content:flex-end;gap:7px")}>

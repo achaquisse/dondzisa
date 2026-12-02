@@ -4,6 +4,8 @@ import {
   firstError,
   numberError,
   parseNumber,
+  phoneError,
+  taxIdError,
   textError,
 } from "../data/inputRules.ts";
 import type { Logic } from "../logic.ts";
@@ -14,6 +16,19 @@ import {
   whatsappNumber,
 } from "../data/receiptDelivery.ts";
 import type { ReceiptChannel } from "../data/receiptDelivery.ts";
+import {
+  CERT_ACCENTS,
+  CERT_LAYOUTS,
+  CERT_PLACEHOLDERS,
+  CERT_SETTING_KEYS,
+  certificateSettings,
+  certificateSettingsError,
+} from "../data/certificate.ts";
+import type {
+  CertificateDocument,
+  CertificateSettings,
+} from "../data/certificate.ts";
+import { todayInMaputo } from "../data/attendanceSessions.ts";
 
 /**
  * Settings screen (users, roles, teachers) and the administration dialogs
@@ -73,7 +88,14 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
   const ST =
     S.setTab === "perms"
       ? "roles"
-      : ["users", "roles", "profs", "catalog", "enrolment"].includes(S.setTab)
+      : [
+            "users",
+            "roles",
+            "profs",
+            "catalog",
+            "enrolment",
+            "certificates",
+          ].includes(S.setTab)
         ? S.setTab
         : "users";
   const setTabs = [
@@ -82,6 +104,7 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     ["profs", "Professores e turmas", "co_present"],
     ["catalog", "Cursos e salas", "menu_book"],
     ["enrolment", "Matrícula", "how_to_reg"],
+    ["certificates", "Certificados", "workspace_premium"],
   ].map(([id, label, icon]) => ({
     label,
     icon,
@@ -574,8 +597,13 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     const error = isCourse
       ? firstError(
           textError("Nome do curso", name, IR.courseName),
-          numberError("Propina mensal", form.price, IR.coursePrice),
-          numberError("Duração (meses)", form.months, IR.courseMonths),
+          numberError("Mensalidade", form.price, IR.coursePrice),
+          numberError(
+            "Duração recomendada (meses)",
+            form.months,
+            IR.courseMonths,
+            false,
+          ),
           textError("Níveis", form.levels, IR.courseLevels),
         )
       : firstError(
@@ -605,8 +633,13 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     // The tuition is the course's monthly price, charged for each month of
     // the classes (see data/tuition.ts).
     const price = isCourse ? parseNumber(form.price) : 0;
-    const months = isCourse ? parseNumber(form.months) : 0;
-    const durationLabel = months + (months === 1 ? " mês" : " meses");
+    const months =
+      isCourse && String(form.months ?? "").trim()
+        ? parseNumber(form.months)
+        : 0;
+    const durationLabel = months
+      ? months + (months === 1 ? " mês" : " meses")
+      : "";
     const capacity = isCourse ? 0 : parseNumber(form.capacity);
     if (
       !isCourse &&
@@ -631,9 +664,14 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
       if (isCourse) {
         current.levels = form.levels.trim();
         current.price = price;
-        current.months = months;
         current.unit = "/mês";
-        current.dur = durationLabel;
+        if (months) {
+          current.months = months;
+          current.dur = durationLabel;
+        } else if (current.months) {
+          delete current.months;
+          delete current.dur;
+        }
       }
     } else {
       const id =
@@ -644,10 +682,9 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
           id,
           name,
           price,
-          months,
+          ...(months ? { months, dur: durationLabel } : {}),
           unit: "/mês",
           levels: form.levels.trim(),
-          dur: durationLabel,
           icon: "school",
         });
       else D.rooms.push({ id, name, capacity });
@@ -662,6 +699,12 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     setProfs: ST === "profs",
     setCatalog: ST === "catalog",
     setEnrolment: ST === "enrolment",
+    setCertificates: ST === "certificates",
+    // Centre settings (Gestor principal): layout and content of certificates.
+    certs:
+      ST === "certificates"
+        ? certificateSettingsView.call(this, canManage, tnLabel(curS))
+        : null,
     // Centre settings (Gestor principal): the enrolment wizard's capture of
     // the identity document and the student's photo.
     enrolCapture: this.documentCaptureEnabled(),
@@ -680,9 +723,27 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
           : "Captura de documento e fotografia desactivada · a matrícula começa pelos dados pessoais",
       );
     },
+    enrolFee: this.enrolmentFee(),
+    saveEnrolFee: (raw: string) => {
+      if (!canManage) return false;
+      const error = numberError("Taxa de matrícula", raw, IR.enrolmentFee);
+      if (error) {
+        this.say(error);
+        return false;
+      }
+      const fee = parseNumber(raw);
+      this.setState(
+        (st) => ({ cs: { ...(st.cs || {}), enrolmentFee: fee } }),
+        () => this.persistChanges(),
+      );
+      this.say("Taxa de matrícula actualizada");
+      return true;
+    },
     // Centre settings (Gestor principal): direct delivery of receipts by
     // email (Resend) and WhatsApp (Twilio) and the providers' credentials.
     rds: receiptDeliverySettings.call(this, canManage, tnLabel(curS)),
+    // Centre settings (Gestor principal): what receipts show about the centre.
+    ri: receiptIssuerSettings.call(this, canManage, tnLabel(curS)),
     // Centre settings (Gestor principal): tuition rules and fines.
     ts: tuitionSettings.call(this, canManage, tnLabel(curS)),
     users,
@@ -740,7 +801,74 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
   };
 }
 
-/** View model of the "Propinas e multas" card in Definições → Matrícula. */
+/** The issuer fields of a receipt (centre settings keys). */
+export const ISSUER_FIELDS = [
+  "issuerName",
+  "issuerAddress",
+  "issuerCity",
+  "issuerPhone",
+  "issuerEmail",
+  "issuerTaxId",
+  "issuerFooter",
+] as const;
+
+/** View model of the "Dados do recibo" card in Definições → Matrícula. */
+function receiptIssuerSettings(this: Logic, canEdit: boolean, centre: string) {
+  const cs = this.state.cs || {};
+  const tn = this.D.tenants[this.state.tenant] || {};
+  const values = Object.fromEntries(
+    ISSUER_FIELDS.map((key) => [key, String(cs[key] ?? "")]),
+  );
+  const write = (patch: Record<string, unknown>, message: string) => {
+    if (!canEdit) return false;
+    this.setState(
+      (st) => ({ cs: { ...(st.cs || {}), ...patch } }),
+      () => this.persistChanges(),
+    );
+    this.say(message);
+    return true;
+  };
+  return {
+    canEdit,
+    centre,
+    values,
+    logo: String(cs.issuerLogo || ""),
+    // Shown as placeholders: what the receipt prints when a field is empty.
+    defaults: {
+      issuerName: tn.name || "",
+      issuerAddress: tn.addr || "",
+      issuerCity: tn.city || "",
+      issuerPhone: tn.phone || "",
+      issuerEmail: tn.email || "",
+      issuerTaxId: tn.nuit || "",
+      issuerFooter: "",
+    },
+    save: (form: Record<string, string>) => {
+      const v = Object.fromEntries(
+        ISSUER_FIELDS.map((key) => [key, String(form[key] ?? "").trim()]),
+      );
+      const error = firstError(
+        textError("Nome da instituição", v.issuerName, IR.issuerName, false),
+        textError("Endereço", v.issuerAddress, IR.issuerAddress, false),
+        textError("Cidade", v.issuerCity, IR.issuerCity, false),
+        phoneError("Telefone", v.issuerPhone, IR.centrePhone),
+        v.issuerEmail && !isEmail(v.issuerEmail) ? "Email inválido" : "",
+        taxIdError("NUIT", v.issuerTaxId, IR.centreTaxId),
+        textError("Rodapé", v.issuerFooter, IR.issuerFooter, false),
+      );
+      if (error) {
+        this.say(error);
+        return false;
+      }
+      return write(v, "Dados do recibo guardados");
+    },
+    saveLogo: (dataUrl: string) =>
+      write({ issuerLogo: dataUrl }, "Logótipo do recibo actualizado"),
+    removeLogo: () => write({ issuerLogo: "" }, "Logótipo do recibo removido"),
+  };
+}
+
+/** View model of the "Mensalidades e multas" card in Definições → Matrícula. */
 function tuitionSettings(this: Logic, canEdit: boolean, centre: string) {
   const r = tuitionRules(this.state.cs);
   const save = (patch: Record<string, unknown>, message: string) => {
@@ -803,7 +931,7 @@ function tuitionSettings(this: Logic, canEdit: boolean, centre: string) {
         r.skipLateStartMonth
           ? "Quem se inscreve (ou começa as aulas) depois do " +
               day(r.cutoffDay) +
-              " não paga a propina desse mês."
+              " não paga a mensalidade desse mês."
           : "Desactivada · o mês da inscrição é sempre cobrado.",
       ),
       rule(
@@ -815,7 +943,7 @@ function tuitionSettings(this: Logic, canEdit: boolean, centre: string) {
         r.skipEarlyEndMonth
           ? "Se a turma termina antes do " +
               day(r.cutoffDay) +
-              ", a propina desse mês não é cobrada."
+              ", a mensalidade desse mês não é cobrada."
           : "Desactivada · o mês em que a turma termina é sempre cobrado.",
       ),
     ],
@@ -825,14 +953,14 @@ function tuitionSettings(this: Logic, canEdit: boolean, centre: string) {
     finesSub: r.finesEnabled
       ? "Activa · " +
         pct +
-        "% da propina, a partir de " +
+        "% da mensalidade, a partir de " +
         (r.fineAfterDays === 0
           ? "o dia seguinte ao limite de pagamento"
           : r.fineAfterDays +
             (r.fineAfterDays === 1 ? " dia" : " dias") +
             " depois do limite de pagamento") +
         "."
-      : "Desactivada · as propinas em atraso não têm multa.",
+      : "Desactivada · as mensalidades em atraso não têm multa.",
     toggleFines: () =>
       save(
         { finesEnabled: !r.finesEnabled },
@@ -868,27 +996,28 @@ function receiptDeliverySettings(
     );
     if (message) this.say(message);
   };
+  // The senders and the providers' credentials are set up by the platform
+  // administrators (/administrator → Centros → Recibos).
+  const ADMIN = " · a configurar pela administração da plataforma";
   const ready = (channel: ReceiptChannel) => {
     const c = creds || EMPTY_CREDENTIALS;
     return channel === "email"
-      ? !c.resend.configured
-        ? "Configure primeiro a API key do Resend"
-        : !isEmail(cs.receiptEmailFrom)
-          ? "Indique primeiro o email remetente (domínio verificado no Resend)"
-          : ""
-      : !c.twilio.configured
-        ? "Configure primeiro as credenciais do Twilio"
-        : !whatsappNumber(cs.receiptWhatsappFrom)
-          ? "Indique primeiro o número WhatsApp remetente do Twilio"
-          : "";
+      ? !c.resend.configured || !isEmail(cs.receiptEmailFrom)
+        ? "Indisponível · sem remetente ou credenciais do Resend" + ADMIN
+        : ""
+      : !c.twilio.configured || !whatsappNumber(cs.receiptWhatsappFrom)
+        ? "Indisponível · sem número remetente ou credenciais do Twilio" + ADMIN
+        : "";
   };
   return {
     canEdit,
     centre,
     email: cs.receiptEmail === true,
-    emailFrom: cs.receiptEmailFrom || "",
     whatsapp: cs.receiptWhatsapp === true,
-    whatsappFrom: cs.receiptWhatsappFrom || "",
+    // Why a channel cannot be switched on (once the credentials are known).
+    notReady: creds
+      ? { email: ready("email"), whatsapp: ready("whatsapp") }
+      : {},
     recipient: cs.receiptRecipient || "guardian",
     creds,
     credsError: S.msgCredsError || "",
@@ -911,41 +1040,67 @@ function receiptDeliverySettings(
           : "Envio directo de recibos por " + name + " desactivado",
       );
     },
-    saveSender: (channel: ReceiptChannel, raw: string) => {
-      const value = raw.trim();
-      if (channel === "email") {
-        if (value && !isEmail(value)) {
-          this.say("Email remetente inválido");
-          return false;
-        }
-        if (value === (cs.receiptEmailFrom || "")) return true;
-        save(
-          {
-            receiptEmailFrom: value,
-            ...(value ? {} : { receiptEmail: false }),
-          },
-          "Email remetente guardado",
-        );
-        return true;
-      }
-      const number = value ? whatsappNumber(value) : "";
-      if (value && !number) {
-        this.say("Número WhatsApp inválido · use o formato +258 84 000 0000");
-        return false;
-      }
-      if (number === (cs.receiptWhatsappFrom || "")) return true;
-      save(
-        {
-          receiptWhatsappFrom: number,
-          ...(number ? {} : { receiptWhatsapp: false }),
-        },
-        "Número WhatsApp remetente guardado",
-      );
-      return true;
-    },
     setRecipient: (value: string) =>
       save({ receiptRecipient: value }, "Destinatário dos recibos actualizado"),
-    saveCreds: (provider: string, values: Record<string, string> | null) =>
-      this.saveMessagingCredentials(provider, values),
+  };
+}
+
+/** View model of Definições → Certificados (layout, logo and content). */
+function certificateSettingsView(
+  this: Logic,
+  canEdit: boolean,
+  centre: string,
+) {
+  const settings = certificateSettings(this.state.cs);
+  const issuer = this.receiptIssuer();
+  // A sample student, to preview the certificate as it is configured.
+  const sample = (s: CertificateSettings): CertificateDocument => ({
+    number: todayInMaputo().slice(0, 4) + "/1",
+    date: todayInMaputo(),
+    student: { name: "Ana Mabunda", code: "STU00001" },
+    course: this.D.courses[0]?.name || "Inglês",
+    className: (this.D.turmas[0]?.name as string) || "1.º Nível",
+    start: this.D.turmas[0]?.sd || "2026-02-02",
+    end: this.D.turmas[0]?.ed || "2026-06-30",
+    grade: 15.4,
+    centre: { name: issuer.name, city: issuer.city, logo: issuer.logo },
+    settings: s,
+  });
+  const write = (patch: Record<string, unknown>, message: string) => {
+    if (!canEdit) return false;
+    this.setState(
+      (st) => ({ cs: { ...(st.cs || {}), ...patch } }),
+      () => this.persistChanges(),
+    );
+    this.say(message);
+    return true;
+  };
+  return {
+    canEdit,
+    centre,
+    settings,
+    sample,
+    layouts: CERT_LAYOUTS.map(([id, label, sub]) => ({ id, label, sub })),
+    accents: [...CERT_ACCENTS],
+    placeholders: CERT_PLACEHOLDERS.map(([key, label]) => ({ key, label })),
+    receiptLogo: issuer.logo || "",
+    save: (form: CertificateSettings) => {
+      const error = certificateSettingsError(form);
+      if (error) {
+        this.say(error);
+        return false;
+      }
+      const patch: Record<string, unknown> = {};
+      for (const [key, csKey] of Object.entries(CERT_SETTING_KEYS)) {
+        if (key === "logo") continue;
+        const value = form[key as keyof CertificateSettings];
+        patch[csKey] = typeof value === "string" ? value.trim() : value;
+      }
+      return write(patch, "Modelo do certificado guardado");
+    },
+    saveLogo: (dataUrl: string) =>
+      write({ certLogo: dataUrl }, "Logótipo do certificado actualizado"),
+    removeLogo: () =>
+      write({ certLogo: "" }, "O certificado usa o logótipo do recibo"),
   };
 }

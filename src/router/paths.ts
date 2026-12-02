@@ -2,8 +2,6 @@ export const screenPaths = {
   dash: "/dashboard",
   students: "/students",
   courses: "/courses",
-  attendance: "/attendance",
-  grades: "/grades",
   payments: "/payments",
   expenses: "/expenses",
   reports: "/reports",
@@ -30,6 +28,16 @@ export function adminTabFromPath(path: string): AdminTab | null {
     : null;
 }
 
+/** Separators of a class page (Turmas → turma). */
+export const classTabs = [
+  "alunos",
+  "presencas",
+  "avaliacoes",
+  "certificados",
+] as const;
+
+export type ClassTab = (typeof classTabs)[number];
+
 export const authPaths = {
   login: "/login",
   noAccess: "/no-access",
@@ -38,7 +46,8 @@ export const authPaths = {
 export function screenFromPath(path) {
   if (/^\/students\/(new|[^/]+)$/.test(path)) return "students";
   if (/^\/courses\/(classes\/[^/]+|[^/]+)$/.test(path)) return "courses";
-  if (/^\/(attendance|grades)\/[^/]+$/.test(path)) return path.split("/")[1];
+  // Attendance and grades now live in the class (Turmas): older links open it.
+  if (/^\/(attendance|grades)(\/[^/]+)?$/.test(path)) return "courses";
   if (/^\/(reports|settings)\/[^/]+$/.test(path)) return path.split("/")[1];
   return Object.keys(screenPaths).find(
     (screen) => screenPaths[screen] === path,

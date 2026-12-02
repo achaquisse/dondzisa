@@ -38,6 +38,10 @@ export type AcademicHistoryEntry = {
   average: number | null;
   final_average: number | null;
   passed: boolean | null;
+  /** Result status (see data/assessment.ts). */
+  status?: string | null;
+  /** The certificate issued for this class, when there is one. */
+  certificate?: Record<string, unknown> | null;
 };
 
 export type TuitionCharge = {

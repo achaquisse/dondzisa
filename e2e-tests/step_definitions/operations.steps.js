@@ -105,6 +105,14 @@ Then("I should see the receipt for {string}", (student) => {
   I.see("Partilhar PDF");
 });
 
+Then("I should see the receipt for {string} paid", (student) => {
+  I.waitInUrl("modal=receipt", 5);
+  I.waitForText("Detalhes do pagamento", 5);
+  I.see(student);
+  I.see("Pago");
+  I.see("Partilhar PDF");
+});
+
 When("I close the receipt", () => {
   I.clickLastButtonExactly("close");
   I.waitUrlNotContaining("modal=", 5);

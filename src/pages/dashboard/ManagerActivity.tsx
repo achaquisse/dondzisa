@@ -22,7 +22,7 @@ export function ManagerActivity({ v }) {
           )}
         >
           <div style={css("font-weight:600;font-size:14px")}>
-            {translateUi("Propinas em atraso")}
+            {translateUi("Mensalidades em atraso")}
           </div>
           <a
             href="#"

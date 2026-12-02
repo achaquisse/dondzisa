@@ -23,8 +23,8 @@ test("student profiles, registration, tabs and filters survive refresh", () => {
     stuTurma: data.turmas[0].id,
     sorts: { stu: { k: "name", dir: "desc" } },
     pgs: { stu: { p: 2, size: 20 } },
-    enrollOpen: true,
-    enrollSel: data.turmas[1].id,
+    newOpen: true,
+    wzMode: "class",
   });
   assert.equal(profile.sheet, "student");
   assert.equal(profile.sel, data.students[0].id);
@@ -33,8 +33,10 @@ test("student profiles, registration, tabs and filters survive refresh", () => {
   assert.equal(profile.stuTurma, data.turmas[0].id);
   assert.deepEqual(profile.sorts.stu, { k: "name", dir: "desc" });
   assert.deepEqual(profile.pgs.stu, { p: 2, size: 20 });
-  assert.equal(profile.enrollOpen, true);
-  assert.equal(profile.enrollSel, data.turmas[1].id);
+  // A class enrolment: the enrolment wizard over the student's profile.
+  assert.equal(profile.newOpen, true);
+  assert.equal(profile.wzMode, "class");
+  assert.equal(profile.renewSid, data.students[0].id);
   assert.equal(roundTrip({ screen: "students", newOpen: true, wz: 3 }).wz, 3);
   assert.equal(roundTrip({ screen: "students", newOpen: true }).newOpen, true);
 });
@@ -56,13 +58,43 @@ test("course and class deep links restore the selected records", () => {
     roundTrip({ screen: "courses", tCancel: data.turmas[0].id }).tCancel,
     data.turmas[0].id,
   );
+  const cls = data.turmas[1].id;
+  const attendance = roundTrip({
+    screen: "courses",
+    tDetail: cls,
+    cwTab: "presencas",
+    attDate: "2026-09-30",
+  });
+  assert.equal(attendance.tDetail, cls);
+  assert.equal(attendance.cwTab, "presencas");
+  assert.equal(attendance.attDate, "2026-09-30");
+  const grading = roundTrip({
+    screen: "courses",
+    tDetail: cls,
+    cwTab: "avaliacoes",
+    cwComp: "exam",
+    cwStu: data.students[0].id,
+  });
+  assert.equal(grading.cwComp, "exam");
+  assert.equal(grading.cwStu, data.students[0].id);
   assert.equal(
-    roundTrip({ screen: "attendance", attTurma: data.turmas[1].id }).attTurma,
-    data.turmas[1].id,
+    roundTrip({
+      screen: "courses",
+      tDetail: cls,
+      cwTab: "certificados",
+      certFor: data.students[0].id,
+    }).certFor,
+    data.students[0].id,
   );
+  // Older attendance and grades links open the class page.
+  const legacy = readNavigation("/attendance/" + cls, "", data);
+  assert.equal(legacy?.screen, "courses");
+  assert.equal(legacy?.tDetail, cls);
+  assert.equal(legacy?.cwTab, "presencas");
+  assert.equal(readNavigation("/grades/" + cls, "", data)?.cwTab, "avaliacoes");
   assert.equal(
-    roundTrip({ screen: "grades", gradeTurma: data.turmas[1].id }).gradeTurma,
-    data.turmas[1].id,
+    writeNavigation({ ...legacy }),
+    "/courses/classes/" + cls + "?view=presencas",
   );
 });
 

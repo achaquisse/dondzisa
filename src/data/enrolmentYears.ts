@@ -81,6 +81,20 @@ export function classInYear(cls: any, year: number): boolean {
 }
 
 /**
+ * The years from `todayIso` on in which `cls` runs: the current year for an
+ * undated class and the last year of a class that has already ended.
+ */
+export function classRemainingYears(cls: any, todayIso: string): number[] {
+  const now = +String(todayIso).slice(0, 4);
+  if (!cls?.sd) return [now];
+  const from = +String(cls.sd).slice(0, 4),
+    to = +String(cls.ed || cls.sd).slice(0, 4);
+  const years: number[] = [];
+  for (let year = Math.max(from, now); year <= to; year++) years.push(year);
+  return years.length ? years : [to];
+}
+
+/**
  * Whether a class can take enrolments for `year` on `todayIso`: it has not
  * ended yet and runs until that year or later (by its end date). Classes
  * without an end date are open.

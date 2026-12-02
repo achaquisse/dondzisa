@@ -8,6 +8,7 @@ import { ClassOptionCard } from "./ClassOptionCard.tsx";
 import { ContactIcon } from "./ContactIcon.tsx";
 import { LIMITS } from "../data/inputRules.ts";
 import { ReceiptDeliveryNote, WizardPaymentBar } from "./ReceiptActions.tsx";
+import { StudentAssessment } from "./StudentAssessment.tsx";
 /**
  * Placeholder rows shown while the student's data loads for the first time,
  * sized like the real rows so nothing moves when the data arrives.
@@ -33,6 +34,31 @@ function ProfileSkeleton({ rows = 3, height = 44, grid = false }) {
         />
       ))}
     </div>
+  );
+}
+
+function SelectBox({
+  on,
+  label,
+  onChange,
+  testId,
+}: {
+  on: boolean;
+  label: string;
+  onChange: () => void;
+  testId?: string;
+}) {
+  return (
+    <input
+      type="checkbox"
+      checked={on}
+      aria-label={label}
+      data-testid={testId}
+      onChange={onChange}
+      style={css(
+        "width:16px;height:16px;accent-color:#D9123F;cursor:pointer;flex-shrink:0;margin:0",
+      )}
+    />
   );
 }
 
@@ -258,6 +284,7 @@ export function StudentOverlays({ v }) {
                       key={$index}
                       className="om-6eb836d8b0 om-121e9873ad"
                       onClick={t.onClick}
+                      title={t.title}
                       style={css(
                         "border:0;background:transparent;padding:11px 12px;cursor:pointer;color:" +
                           (t.fg ?? "") +
@@ -429,17 +456,29 @@ export function StudentOverlays({ v }) {
                                 "display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0",
                               )}
                             >
-                              <span
+                              <div
                                 style={css(
-                                  "font-size:11px;font-weight:500;padding:3px 8px;border-radius:87px;background:" +
-                                    (e.stBg ?? "") +
-                                    ";color:" +
-                                    (e.stFg ?? "") +
-                                    "",
+                                  "display:flex;align-items:center;gap:2px",
                                 )}
                               >
-                                {display(e.stL)}
-                              </span>
+                                <span
+                                  style={css(
+                                    "font-size:11px;font-weight:500;padding:3px 8px;border-radius:87px;background:" +
+                                      (e.stBg ?? "") +
+                                      ";color:" +
+                                      (e.stFg ?? "") +
+                                      "",
+                                  )}
+                                >
+                                  {display(e.stL)}
+                                </span>
+                                <ActionMenu
+                                  items={e.menu || []}
+                                  label="Mais acções"
+                                  compact
+                                  testId={"enrolment-menu-" + e.classId}
+                                />
+                              </div>
                               <span
                                 style={css(
                                   "font-weight:600;color:" +
@@ -483,55 +522,6 @@ export function StudentOverlays({ v }) {
                               {display(e.room)}
                             </div>
                           </div>
-                          {e.canAct ? (
-                            <div
-                              style={css(
-                                "display:flex;gap:5px;flex-wrap:wrap;padding-top:11px;border-top:1px solid #F4F0F1",
-                              )}
-                            >
-                              <button
-                                className="om-68465076a1 om-121e9873ad"
-                                onClick={e.onTransfer}
-                                style={css(
-                                  "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;height:32px;padding:0 11px;font-weight:500;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                                )}
-                              >
-                                <span
-                                  style={css(
-                                    "font-family:'Material Symbols Rounded';font-size:14px;line-height:1;",
-                                  )}
-                                >
-                                  {translateUi("swap_horiz")}
-                                </span>
-                                {translateUi("Transferir turma")}
-                              </button>
-                              <button
-                                className="om-68465076a1 om-121e9873ad"
-                                onClick={e.onDrop}
-                                style={css(
-                                  "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;height:32px;padding:0 11px;font-weight:500;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                                )}
-                              >
-                                <span
-                                  style={css(
-                                    "font-family:'Material Symbols Rounded';font-size:14px;line-height:1;",
-                                  )}
-                                >
-                                  {translateUi("directions_walk")}
-                                </span>
-                                {translateUi("Registar desistência")}
-                              </button>
-                              <button
-                                className="om-b7add82c7b om-121e9873ad"
-                                onClick={e.onCancel}
-                                style={css(
-                                  "border:0;background:transparent;color:#B50F35;cursor:pointer;font-size:11px;font-weight:500;height:30px;padding:0 9px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;transition:all .18s ease",
-                                )}
-                              >
-                                {translateUi("Anular inscrição")}
-                              </button>
-                            </div>
-                          ) : null}
                         </div>
                       );
                     })}
@@ -757,6 +747,70 @@ export function StudentOverlays({ v }) {
                       "A taxa de inscrição ({fee}) é anual e cobre todos os cursos do estudante em 2026.",
                     ).replace("{fee}", display(v.newEnrolmentFee))}
                   </div>
+                  {v.pMulti?.canSelect ? (
+                    <div
+                      data-testid="multi-pay-bar"
+                      style={css(
+                        "display:flex;align-items:center;gap:11px;flex-wrap:wrap;padding:10px 14px;border-radius:16px;background:" +
+                          (v.pMulti.any ? "#FDECEF" : "#F7F5F5") +
+                          ";font-size:12px",
+                      )}
+                    >
+                      <label
+                        style={css(
+                          "display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:#4A4245",
+                        )}
+                      >
+                        <SelectBox
+                          on={v.pMulti.allOn}
+                          label={translateUi(
+                            "Seleccionar todas as mensalidades por pagar",
+                          )}
+                          onChange={v.pMulti.toggleAll}
+                          testId="multi-pay-all"
+                        />
+                        {v.pMulti.any
+                          ? display(v.pMulti.label)
+                          : translateUi(
+                              "Pagamento múltiplo · seleccione as mensalidades a pagar",
+                            )}
+                      </label>
+                      {v.pMulti.any ? (
+                        <>
+                          <b style={css("font-weight:600;margin-left:auto")}>
+                            {display(v.pMulti.totalL)}
+                          </b>
+                          <button
+                            type="button"
+                            onClick={v.pMulti.clear}
+                            style={css(
+                              "border:0;background:transparent;color:#6E6668;cursor:pointer;font:inherit;font-size:11px",
+                            )}
+                          >
+                            {translateUi("Limpar")}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="multi-pay-open"
+                            onClick={v.pMulti.open}
+                            style={css(
+                              "background:#D9123F;color:#fff;border:0;border-radius:999px;height:32px;padding:0 14px;font-weight:500;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;box-shadow:0 7px 16px -7px rgba(217,18,63,.6)",
+                            )}
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={css(
+                                "font-family:'Material Symbols Rounded';font-size:16px",
+                              )}
+                            >
+                              payments
+                            </span>
+                            {translateUi("Pagar seleccionadas")}
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div
                     style={css(
                       "background:#fff;border:1px solid rgba(31,26,28,.04);border-radius:21px;box-shadow:0 1px 2px rgba(31,26,28,.04),0 11px 28px -12px rgba(31,26,28,.14);overflow-x:auto",
@@ -794,19 +848,41 @@ export function StudentOverlays({ v }) {
                               "display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr 1fr 149px;gap:11px;align-items:center;padding:11px 18px;border-bottom:1px solid #F4F0F1",
                             )}
                           >
-                            <div>
-                              <div style={css("font-weight:500")}>
-                                {display(c.item)}
-                              </div>
-                              {c.hasNote ? (
-                                <div
-                                  style={css(
-                                    "font-size:11px;color:#8A4B00;margin-top:2px",
-                                  )}
-                                >
-                                  {display(c.note)}
-                                </div>
+                            <div
+                              style={css(
+                                "display:flex;gap:9px;align-items:flex-start;min-width:0",
+                              )}
+                            >
+                              {v.pMulti?.canSelect ? (
+                                c.canPay ? (
+                                  <SelectBox
+                                    on={!!c.sel}
+                                    label={
+                                      translateUi("Seleccionar") + " " + c.item
+                                    }
+                                    onChange={c.onSelect}
+                                    testId={"multi-pay-" + c.k}
+                                  />
+                                ) : (
+                                  <span
+                                    style={css("width:16px;flex-shrink:0")}
+                                  />
+                                )
                               ) : null}
+                              <div style={css("min-width:0")}>
+                                <div style={css("font-weight:500")}>
+                                  {display(c.item)}
+                                </div>
+                                {c.hasNote ? (
+                                  <div
+                                    style={css(
+                                      "font-size:11px;color:#8A4B00;margin-top:2px",
+                                    )}
+                                  >
+                                    {display(c.note)}
+                                  </div>
+                                ) : null}
+                              </div>
                             </div>
                             <div style={css("font-size:11px;color:#6E6668")}>
                               {display(c.turma)}
@@ -871,22 +947,20 @@ export function StudentOverlays({ v }) {
                                   >
                                     {translateUi("Pagar")}
                                   </button>
-                                  <button
-                                    className="om-3d50b9577e"
-                                    onClick={c.onWaive}
-                                    title={translateUi("Cancelar cobrança")}
-                                    style={css(
-                                      "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#8A8083;transition:all .18s ease",
-                                    )}
-                                  >
-                                    <span
-                                      style={css(
-                                        "font-family:'Material Symbols Rounded';font-size:16px",
-                                      )}
-                                    >
-                                      {translateUi("block")}
-                                    </span>
-                                  </button>
+                                  <ActionMenu
+                                    items={[
+                                      {
+                                        id: "waive-" + c.k,
+                                        label: "Anular cobrança",
+                                        icon: "block",
+                                        danger: true,
+                                        onClick: c.onWaive,
+                                      },
+                                    ]}
+                                    label="Mais acções"
+                                    compact
+                                    testId={"charge-menu-" + c.k}
+                                  />
                                 </>
                               ) : null}
                               {c.isCancel ? (
@@ -1217,328 +1291,7 @@ export function StudentOverlays({ v }) {
                       );
                     })}
                   </div>
-                  <div
-                    style={css(
-                      "background:#fff;border:1px solid rgba(31,26,28,.04);border-radius:21px;box-shadow:0 1px 2px rgba(31,26,28,.04),0 11px 28px -12px rgba(31,26,28,.14);padding:5px 18px",
-                    )}
-                  >
-                    {(v.avCats || []).map((c, $index) => {
-                      const v127 = {
-                        ...v,
-                        c,
-                        $index,
-                      };
-                      return (
-                        <div
-                          key={$index}
-                          style={css(
-                            "padding:12px 0;border-bottom:1px solid #F4F0F1;display:flex;flex-direction:column;gap:7px",
-                          )}
-                        >
-                          <div
-                            style={css(
-                              "display:flex;align-items:center;gap:11px",
-                            )}
-                          >
-                            <span
-                              style={css(
-                                "font-family:'Material Symbols Rounded';font-size:18px;color:#8A8083",
-                              )}
-                            >
-                              {display(v127.c.icon)}
-                            </span>
-                            <div style={css("flex:1;min-width:0")}>
-                              <div style={css("font-weight:500")}>
-                                {display(v127.c.label)}
-                              </div>
-                              <div style={css("font-size:11px;color:#6E6668")}>
-                                {display(v127.c.count)}
-                                {" " + translateUi("· média") + " "}
-                                {display(v127.c.avg)}
-                              </div>
-                            </div>
-                            {v127.c.canAdd ? (
-                              <button
-                                className="om-b7add82c7b om-121e9873ad"
-                                onClick={v127.c.onAdd}
-                                style={css(
-                                  "border:0;background:transparent;color:#4A4245;cursor:pointer;font-size:11px;font-weight:500;height:28px;padding:0 9px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;transition:all .18s ease",
-                                )}
-                              >
-                                <span
-                                  style={css(
-                                    "font-family:'Material Symbols Rounded';font-size:14px;line-height:1;",
-                                  )}
-                                >
-                                  {translateUi("add")}
-                                </span>
-                                {translateUi("Adicionar")}
-                              </button>
-                            ) : null}
-                          </div>
-                          <div
-                            style={css(
-                              "display:flex;flex-direction:column;gap:4px;padding-left:28px",
-                            )}
-                          >
-                            {(v127.c.items || []).map((it, $index) => {
-                              const v128 = {
-                                ...v127,
-                                it,
-                                $index,
-                              };
-                              return (
-                                <div
-                                  key={$index}
-                                  style={css(
-                                    "display:flex;align-items:center;gap:7px;animation:fadeUp .25s ease backwards",
-                                  )}
-                                >
-                                  <div
-                                    style={css(
-                                      "flex:1;min-width:0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis",
-                                    )}
-                                  >
-                                    <span style={css("font-weight:500")}>
-                                      {display(v128.it.name)}
-                                    </span>
-                                    <span style={css("color:#8A8083")}>
-                                      {" " + translateUi("·") + " "}
-                                      {display(v128.it.date)}
-                                    </span>
-                                  </div>
-                                  <input
-                                    maxLength={LIMITS.examGrade}
-                                    className="om-af5a0dda1a om-085f976b12"
-                                    value={v128.it.v}
-                                    onChange={v128.it.onChange}
-                                    placeholder={translateUi("nota")}
-                                    inputMode="decimal"
-                                    style={css(
-                                      "height:30px;width:56px;border:1px solid transparent;background:#F5F2F3;border-radius:9px;padding:0 7px;text-align:center;font-weight:600;transition:all .18s ease",
-                                    )}
-                                  />
-                                  <span
-                                    style={css("font-size:11px;color:#8A8083")}
-                                  >
-                                    {translateUi("/20")}
-                                  </span>
-                                  {v128.it.canRemove ? (
-                                    <button
-                                      className="om-ec4fb52db1"
-                                      onClick={v128.it.onRemove}
-                                      title={translateUi("Remover")}
-                                      style={css(
-                                        "border:0;background:transparent;width:26px;height:26px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#B5ABAE;transition:all .18s ease",
-                                      )}
-                                    >
-                                      <span
-                                        style={css(
-                                          "font-family:'Material Symbols Rounded';font-size:14px;line-height:1;",
-                                        )}
-                                      >
-                                        {translateUi("close")}
-                                      </span>
-                                    </button>
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    <div
-                      style={css(
-                        "display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #F4F0F1;flex-wrap:wrap",
-                      )}
-                    >
-                      <span
-                        style={css(
-                          "font-family:'Material Symbols Rounded';font-size:18px;line-height:1;color:#8A8083",
-                        )}
-                      >
-                        {translateUi("flag")}
-                      </span>
-                      <div style={css("flex:1;min-width:123px")}>
-                        <div style={css("font-weight:500")}>
-                          {translateUi("Exame final")}
-                        </div>
-                        <div style={css("font-size:11px;color:#6E6668")}>
-                          {display(v.avExamDate)}
-                        </div>
-                      </div>
-                      {v.avExamDone ? (
-                        <>
-                          <div style={css("font-size:16px;font-weight:600")}>
-                            {display(v.avExamVal)}
-                          </div>
-                          <div
-                            style={css(
-                              "font-size:11px;color:#6E6668;width:21px",
-                            )}
-                          >
-                            {translateUi("/20")}
-                          </div>
-                          <button
-                            className="om-5fef1e9c1b"
-                            onClick={v.avEditExam}
-                            title={translateUi("Corrigir nota")}
-                            style={css(
-                              "border:0;background:transparent;width:28px;height:28px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#8A8083;transition:all .18s ease",
-                            )}
-                          >
-                            <span
-                              style={css(
-                                "font-family:'Material Symbols Rounded';font-size:14px;line-height:1;",
-                              )}
-                            >
-                              {translateUi("edit")}
-                            </span>
-                          </button>
-                        </>
-                      ) : null}
-                      {v.avExamTodo ? (
-                        <>
-                          <input
-                            maxLength={LIMITS.examGrade}
-                            className="om-af5a0dda1a om-085f976b12"
-                            value={v.avExamIn}
-                            onChange={v.onAvExamIn}
-                            placeholder={translateUi("0–20")}
-                            inputMode="decimal"
-                            style={css(
-                              "height:33px;width:74px;border:1px solid transparent;background:#F5F2F3;border-radius:11px;padding:0 9px;text-align:center;transition:all .18s ease",
-                            )}
-                          />
-                          <button
-                            className="om-f2f98c58d1 om-121e9873ad"
-                            onClick={v.saveExam}
-                            style={css(
-                              "background:#D9123F;color:#fff;border:0;border-radius:999px;height:33px;padding:0 12px;font-weight:500;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 7px 16px -7px rgba(217,18,63,.6);transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                            )}
-                          >
-                            {translateUi("Registar")}
-                          </button>
-                        </>
-                      ) : null}
-                    </div>
-                    <div
-                      style={css(
-                        "display:flex;justify-content:space-between;padding:12px 0 11px;font-size:12px",
-                      )}
-                    >
-                      <span style={css("color:#6E6668")}>
-                        {translateUi("Média de frequência")}
-                      </span>
-                      <span style={css("font-weight:600")}>
-                        {display(v.avFreq)}
-                      </span>
-                    </div>
-                    {v.avExamDone ? (
-                      <div
-                        style={css(
-                          "display:flex;justify-content:space-between;align-items:center;padding:11px 0 14px;border-top:1px solid #F4F0F1",
-                        )}
-                      >
-                        <span style={css("font-weight:600")}>
-                          {translateUi("Nota final")}
-                        </span>
-                        <span
-                          style={css("display:flex;align-items:center;gap:9px")}
-                        >
-                          <span style={css("font-size:19px;font-weight:600")}>
-                            {display(v.avFinal)}
-                          </span>
-                          <span
-                            style={css(
-                              "font-size:11px;font-weight:500;padding:3px 8px;border-radius:87px;background:" +
-                                (v.avResBg ?? "") +
-                                ";color:" +
-                                (v.avResFg ?? "") +
-                                "",
-                            )}
-                          >
-                            {display(v.avRes)}
-                          </span>
-                        </span>
-                      </div>
-                    ) : null}
-                  </div>
-                  {v.avCanCert ? (
-                    <div
-                      style={css(
-                        "display:flex;align-items:center;gap:14px;padding:16px;border-radius:21px;background:linear-gradient(135deg,#FFF6F8,#fff 70%);border:1px solid #F6DCE2;flex-wrap:wrap;animation:fadeUp .35s cubic-bezier(.2,.8,.2,1) backwards",
-                      )}
-                    >
-                      <div
-                        style={css(
-                          "width:42px;height:42px;border-radius:50%;background:#fff;box-shadow:0 5px 14px -7px rgba(217,18,63,.35);display:grid;place-items:center;flex-shrink:0",
-                        )}
-                      >
-                        <span
-                          style={css(
-                            "font-family:'Material Symbols Rounded';font-size:23px;line-height:1;color:#D9123F",
-                          )}
-                        >
-                          {translateUi("workspace_premium")}
-                        </span>
-                      </div>
-                      <div style={css("flex:1;min-width:175px")}>
-                        <div style={css("font-weight:600;font-size:14px")}>
-                          {translateUi("Certificado disponível")}
-                        </div>
-                        <div style={css("font-size:11px;color:#6E6668")}>
-                          {display(v.avCertSub)}
-                        </div>
-                      </div>
-                      <button
-                        className="om-f2f98c58d1 om-121e9873ad"
-                        onClick={v.openCert}
-                        style={css(
-                          "background:#D9123F;color:#fff;border:0;border-radius:999px;height:39px;padding:0 18px;font-weight:500;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 7px 16px -7px rgba(217,18,63,.6);transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                        )}
-                      >
-                        {translateUi("Gerar certificado")}
-                      </button>
-                    </div>
-                  ) : null}
-                  {v.avFailed ? (
-                    <div
-                      style={css(
-                        "display:flex;gap:9px;padding:11px 14px;background:#F7F5F5;color:#4A4245;border-radius:16px;font-size:11px;align-items:center",
-                      )}
-                    >
-                      <span
-                        style={css(
-                          "font-family:'Material Symbols Rounded';font-size:18px;line-height:1;color:#8A8083",
-                        )}
-                      >
-                        {translateUi("info")}
-                      </span>
-                      {translateUi(
-                        "Nota final abaixo de 10 valores — o certificado não pode ser emitido.",
-                      )}
-                    </div>
-                  ) : null}
-                  {v.avNoExam ? (
-                    <div
-                      style={css(
-                        "display:flex;gap:9px;padding:11px 14px;background:#F7F5F5;color:#4A4245;border-radius:16px;font-size:11px;align-items:center",
-                      )}
-                    >
-                      <span
-                        style={css(
-                          "font-family:'Material Symbols Rounded';font-size:18px;line-height:1;color:#8A8083",
-                        )}
-                      >
-                        {translateUi("workspace_premium")}
-                      </span>
-                      {translateUi(
-                        "Registe a nota do exame final para emitir o certificado desta inscrição.",
-                      )}
-                    </div>
-                  ) : null}
+                  <StudentAssessment a={v.avSummary} />
                 </>
               ) : null}
               {v.tabDocs ? (
@@ -1752,39 +1505,41 @@ export function StudentOverlays({ v }) {
                   "display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:0 21px 12px;flex-shrink:0",
                 )}
               >
-                <div
-                  role="group"
-                  aria-label={translateUi("Tipo de matrícula")}
-                  style={css(
-                    "display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:#F4F0F1",
-                  )}
-                >
-                  {(v.wzModes || []).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      aria-pressed={m.on}
-                      data-testid={"enrol-mode-" + m.id}
-                      onClick={m.pick}
-                      style={css(
-                        "border:0;border-radius:999px;height:30px;padding:0 12px;font-size:11px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:all .18s ease;" +
-                          (m.on
-                            ? "background:#fff;color:#1F1A1C;box-shadow:0 1px 3px rgba(31,26,28,.12)"
-                            : "background:transparent;color:#6E6668"),
-                      )}
-                    >
-                      <span
-                        aria-hidden="true"
+                {(v.wzModes || []).length ? (
+                  <div
+                    role="group"
+                    aria-label={translateUi("Tipo de matrícula")}
+                    style={css(
+                      "display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:#F4F0F1",
+                    )}
+                  >
+                    {(v.wzModes || []).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={m.on}
+                        data-testid={"enrol-mode-" + m.id}
+                        onClick={m.pick}
                         style={css(
-                          "font-family:'Material Symbols Rounded';font-size:15px;line-height:1",
+                          "border:0;border-radius:999px;height:30px;padding:0 12px;font-size:11px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:all .18s ease;" +
+                            (m.on
+                              ? "background:#fff;color:#1F1A1C;box-shadow:0 1px 3px rgba(31,26,28,.12)"
+                              : "background:transparent;color:#6E6668"),
                         )}
                       >
-                        {m.icon}
-                      </span>
-                      {translateUi(m.label)}
-                    </button>
-                  ))}
-                </div>
+                        <span
+                          aria-hidden="true"
+                          style={css(
+                            "font-family:'Material Symbols Rounded';font-size:15px;line-height:1",
+                          )}
+                        >
+                          {m.icon}
+                        </span>
+                        {translateUi(m.label)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 <span style={css("flex:1")} />
                 {v.wzYearChoice ? (
                   <div
@@ -1828,7 +1583,7 @@ export function StudentOverlays({ v }) {
                       </button>
                     ))}
                   </div>
-                ) : (
+                ) : v.wzClassOnly ? null : (
                   <span
                     style={css(
                       "font-size:11px;font-weight:600;padding:7px 11px;border-radius:999px;background:#F4F0F1;color:#4A4245",
@@ -3224,13 +2979,17 @@ export function StudentOverlays({ v }) {
                           "font-size:12px;color:#6E6668;margin-top:4px;text-wrap:pretty",
                         )}
                       >
-                        {v.wzExisting
+                        {v.wzClassOnly
                           ? translateUi(
-                              "Opcional — o estudante mantém as turmas actuais. Seleccione uma turma para o inscrever também nela.",
+                              "Escolha a turma em que o estudante vai ser inscrito. As mensalidades são geradas para todos os meses da turma.",
                             )
-                          : translateUi(
-                              "Opcional — pode inscrever o estudante mais tarde a partir do perfil.",
-                            )}
+                          : v.wzExisting
+                            ? translateUi(
+                                "Opcional — o estudante mantém as turmas actuais. Seleccione uma turma para o inscrever também nela.",
+                              )
+                            : translateUi(
+                                "Opcional — pode inscrever o estudante mais tarde a partir do perfil.",
+                              )}
                       </div>
                     </div>
                     {v.wzYearNote ? (
@@ -3296,22 +3055,124 @@ export function StudentOverlays({ v }) {
                         )}
                       </div>
                     </div>
+                    {v.newTuiShow ? (
+                      <div
+                        data-testid="wizard-tuition-picker"
+                        style={css(
+                          "display:flex;flex-direction:column;gap:9px;padding:14px;border:1px solid #EFEAEB;border-radius:18px",
+                        )}
+                      >
+                        <div
+                          style={css(
+                            "display:flex;align-items:center;gap:9px;flex-wrap:wrap",
+                          )}
+                        >
+                          <div
+                            style={css(
+                              "flex:1;min-width:150px;display:flex;flex-direction:column;gap:2px",
+                            )}
+                          >
+                            <span
+                              style={css(
+                                "font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#B50F35",
+                              )}
+                            >
+                              {display(v.newTuiTitle)}
+                            </span>
+                            <span style={css("font-size:11px;color:#6E6668")}>
+                              {display(v.newTuiCount)}
+                              {" · "}
+                              {translateUi("as restantes ficam por pagar")}
+                            </span>
+                          </div>
+                          <div className="disc-kind" role="group">
+                            <button
+                              type="button"
+                              aria-pressed={v.newTuiAllOn}
+                              className={
+                                v.newTuiAllOn
+                                  ? "disc-chip disc-chip-on"
+                                  : "disc-chip"
+                              }
+                              onClick={v.newTuiAll}
+                            >
+                              {translateUi("Todas")}
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={v.newTuiNoneOn}
+                              className={
+                                v.newTuiNoneOn
+                                  ? "disc-chip disc-chip-on"
+                                  : "disc-chip"
+                              }
+                              onClick={v.newTuiNone}
+                            >
+                              {translateUi("Nenhuma")}
+                            </button>
+                          </div>
+                        </div>
+                        <div
+                          style={css(
+                            "display:flex;flex-direction:column;border:1px solid #F4F0F1;border-radius:14px;overflow:hidden;max-height:260px;overflow-y:auto",
+                          )}
+                        >
+                          {(v.newTuiRows || []).map((r) => (
+                            <label
+                              key={r.k}
+                              style={css(
+                                "display:flex;align-items:center;gap:11px;padding:9px 12px;border-bottom:1px solid #F6F2F3;cursor:pointer;font-size:12px;background:" +
+                                  (r.on ? "#FFF8F9" : "#fff"),
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={r.on}
+                                onChange={r.toggle}
+                                style={css(
+                                  "width:16px;height:16px;accent-color:#D9123F;flex-shrink:0",
+                                )}
+                              />
+                              <span
+                                style={css(
+                                  "flex:1;min-width:0;display:flex;flex-direction:column;gap:1px",
+                                )}
+                              >
+                                <span style={css("font-weight:500")}>
+                                  {display(r.label)}
+                                </span>
+                                <span
+                                  style={css("font-size:11px;color:#6E6668")}
+                                >
+                                  {display(r.due)}
+                                </span>
+                              </span>
+                              <span style={css("font-weight:500")}>
+                                {display(r.amt)}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                     <div
                       data-testid="wizard-payment-summary"
                       style={css(
                         "display:flex;flex-direction:column;gap:7px;padding:14px;border:1.5px solid #F4A3B5;background:#FFF8F9;border-radius:18px;font-size:12px",
                       )}
                     >
-                      <div
-                        style={css(
-                          "display:flex;justify-content:space-between",
-                        )}
-                      >
-                        <span style={css("color:#6E6668")}>
-                          {translateUi(v.newFeeLabel)}
-                        </span>
-                        <span>{display(v.newFeeDue)}</span>
-                      </div>
+                      {v.newFeeShow ? (
+                        <div
+                          style={css(
+                            "display:flex;justify-content:space-between",
+                          )}
+                        >
+                          <span style={css("color:#6E6668")}>
+                            {translateUi(v.newFeeLabel)}
+                          </span>
+                          <span>{display(v.newFeeDue)}</span>
+                        </div>
+                      ) : null}
                       {v.newHasTuition ? (
                         <div
                           style={css(
@@ -3319,7 +3180,7 @@ export function StudentOverlays({ v }) {
                           )}
                         >
                           <span style={css("color:#6E6668")}>
-                            {translateUi("1ª propina mensal")}
+                            {display(v.newTuiLabel)}
                           </span>
                           <span>{display(v.newFirstFee)}</span>
                         </div>
@@ -3371,15 +3232,17 @@ export function StudentOverlays({ v }) {
                               >
                                 {display(v138.g.title)}
                               </span>
-                              <button
-                                className="om-17278d0c8b"
-                                onClick={v138.g.onEdit}
-                                style={css(
-                                  "border:0;background:transparent;color:#B50F35;cursor:pointer;font-size:11px;font-weight:500;padding:4px 7px;border-radius:999px;transition:all .18s ease",
-                                )}
-                              >
-                                {translateUi("Editar")}
-                              </button>
+                              {v138.g.canEdit === false ? null : (
+                                <button
+                                  className="om-17278d0c8b"
+                                  onClick={v138.g.onEdit}
+                                  style={css(
+                                    "border:0;background:transparent;color:#B50F35;cursor:pointer;font-size:11px;font-weight:500;padding:4px 7px;border-radius:999px;transition:all .18s ease",
+                                  )}
+                                >
+                                  {translateUi("Editar")}
+                                </button>
+                              )}
                             </div>
                             {(v138.g.rows || []).map((r, $index) => {
                               const v139 = {
@@ -3417,7 +3280,7 @@ export function StudentOverlays({ v }) {
                         );
                       })}
                     </div>
-                    {v.newFeeKept ? null : (
+                    {!v.newDiscShow ? null : (
                       <DiscountEditor d={v.newDisc}>
                         {v.newDiscScopesShow ? (
                           <div

@@ -1,11 +1,6 @@
+import { gradeResult, planOf, readScores } from "./assessment.ts";
 import type { WireData, WireItem } from "./resources.ts";
 import type { AcademicHistoryEntry } from "./studentProfile.ts";
-
-const PASS_MARK = 10;
-const AVERAGE_WEIGHT = 0.4;
-const EXAM_WEIGHT = 0.6;
-
-const round1 = (value: number) => Math.round(value * 10 + 1e-9) / 10;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -13,47 +8,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const nonempty = (value: unknown) =>
   typeof value === "string" && value !== "" ? value : null;
 
-function validScore(value: number): number | null {
-  return Number.isFinite(value) && value >= 0 && value <= 20 ? value : null;
-}
-
-function score(raw: unknown): number | null {
-  let value = raw;
-  if (Array.isArray(value)) {
-    if (!value.length) return null;
-    value = value[0];
-  }
-  if (typeof value === "number") return validScore(value);
-  if (typeof value === "string") {
-    const trimmed = value.trim().replace(",", ".");
-    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) return null;
-    return validScore(Number(trimmed));
-  }
-  return null;
-}
-
-function categoryAverage(raw: unknown): number | null {
-  if (!Array.isArray(raw) || !raw.length) return null;
-  const scores = raw.map(score).filter((value) => value !== null);
-  return scores.length
-    ? scores.reduce((total, value) => total + value, 0) / scores.length
-    : null;
-}
-
-function applyResult(row: AcademicHistoryEntry) {
-  const scores = row.scores ?? {};
-  const assessment = row.continuous_assessment ?? {};
-  const t1 = score(scores.t1) ?? categoryAverage(assessment.teste);
-  const t2 = score(scores.t2) ?? categoryAverage(assessment.oral);
-  const tr = score(scores.tr) ?? categoryAverage(assessment.tpc);
-  if (t1 === null || t2 === null || tr === null) return;
-  const average = (t1 + t2 + tr) / 3;
-  row.average = round1(average);
-  const exam = score(scores.ex) ?? score(row.exam_grade);
-  if (exam === null) return;
-  const final = average * AVERAGE_WEIGHT + exam * EXAM_WEIGHT;
-  row.final_average = round1(final);
-  row.passed = final >= PASS_MARK;
+function applyResult(row: AcademicHistoryEntry, course: unknown) {
+  const scores = readScores(row.scores, row.exam_grade);
+  const result = gradeResult(planOf(course), scores);
+  row.scores = scores;
+  row.status = result.status;
+  row.average = result.frequency;
+  row.final_average = result.final;
+  row.passed =
+    result.status === "passed"
+      ? true
+      : result.status === "failed"
+        ? false
+        : null;
 }
 
 /**
@@ -84,6 +51,7 @@ export function academicHistory(
         average: null,
         final_average: null,
         passed: null,
+        status: null,
       };
       byClass.set(classId, row);
     }
@@ -102,7 +70,9 @@ export function academicHistory(
           entry(enrollment.class_id).enrollment = { ...enrollment } as any;
 
   const grades = new Map<string, Record<string, unknown>>();
+  const gradeEntries = new Map<string, WireItem>();
   for (const grade of wire["grade-entries"] ?? []) {
+    gradeEntries.set(grade.id, grade);
     grades.set(grade.id, isRecord(grade.scores) ? grade.scores : {});
     if (grade.id.endsWith(studentId) && grade.id.length > studentId.length)
       entry(grade.id.slice(0, -studentId.length));
@@ -153,7 +123,9 @@ export function academicHistory(
     const exam = exams.get(studentId + row.class_id);
     row.exam_grade =
       typeof exam === "number" || typeof exam === "string" ? exam : null;
-    applyResult(row);
+    const grade = gradeEntries.get(row.class_id + studentId);
+    if (grade?.certificate) row.certificate = grade.certificate as any;
+    applyResult(row, courses.get(String(row.course_id ?? "")));
     return row;
   });
   return items.sort(

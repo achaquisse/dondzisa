@@ -3,7 +3,12 @@ import { css } from "../style.ts";
 import { display } from "../components/render.ts";
 import { LIMITS } from "../data/inputRules.ts";
 import { ReceiptDeliverySettings } from "../components/ReceiptDeliverySettings.tsx";
-import { TuitionSettings } from "../components/TuitionSettings.tsx";
+import { ReceiptIssuerSettings } from "../components/ReceiptIssuerSettings.tsx";
+import { CertificateSettings } from "../components/CertificateSettings.tsx";
+import {
+  NumberField,
+  TuitionSettings,
+} from "../components/TuitionSettings.tsx";
 export function SettingsPage({ v }) {
   const { t: translateUi } = useTranslation();
   return v.isSettings ? (
@@ -1034,10 +1039,31 @@ export function SettingsPage({ v }) {
                 />
               </button>
             </div>
+            <div
+              style={css(
+                "display:flex;gap:11px;flex-wrap:wrap;padding:14px 0 6px;margin-top:7px;border-top:1px solid #F1ECED",
+              )}
+            >
+              <NumberField
+                label="Taxa de matrícula anual (MT)"
+                hint="Cobrada por cada ano em que o estudante é matriculado."
+                value={v.enrolFee}
+                min={0}
+                max={100000}
+                step={0.01}
+                disabled={!v.enrolCanEdit}
+                onSave={v.saveEnrolFee}
+                testId="enrol-fee"
+              />
+            </div>
           </div>
           {v.ts ? <TuitionSettings ts={v.ts} /> : null}
+          {v.ri ? <ReceiptIssuerSettings ri={v.ri} /> : null}
           {v.rds ? <ReceiptDeliverySettings rds={v.rds} /> : null}
         </>
+      ) : null}
+      {v.setCertificates && v.certs ? (
+        <CertificateSettings cs={v.certs} />
       ) : null}
     </div>
   ) : null;

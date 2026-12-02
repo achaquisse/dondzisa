@@ -15,7 +15,7 @@ Feature: Academic flow in a new centre
 
   @smoke @TC-FLOW-ACA-001
   Scenario: Create a new centre without students or classes
-    When I create the centre "Centro E2E" in "Maputo · Sommerschield" with an annual enrolment fee of 500 MT
+    When I create the centre "Centro E2E" in "Maputo · Sommerschield"
     Then I should see the notification "Centro criado · centro-e2e-maputo"
     And the centre "Centro E2E" should show "Maputo · Sommerschield"
     And the centre "Centro E2E" should show "0 alunos 0 turmas"
@@ -28,7 +28,7 @@ Feature: Academic flow in a new centre
     And I switch to the centre "Maputo · Sommerschield"
     Then the sidebar should show the signed-in user "Yolanda Mabunda" with role "Gestor principal"
     And I should see the text "Maputo · Sommerschield"
-    When I click "Inscrições" in the sidebar
+    When I click "Estudantes" in the sidebar
     Then I should see the text "0 estudantes neste centro"
 
   @known-defect @TC-FLOW-ACA-003
@@ -67,14 +67,15 @@ Feature: Academic flow in a new centre
   @TC-FLOW-ACA-005
   Scenario Outline: The course form records the <field>
     # The monthly tuition is the course price, charged for each month of a class.
+    # The duration is only recommended: each class sets its own period.
     Given I manage the new centre "Centro E2E"
     When I open the new course form
     Then the course form should have the field "<field>"
 
     Examples:
-      | field                |
-      | Duração (meses)      |
-      | Propina mensal (MZN) |
+      | field                       |
+      | Duração recomendada (meses) |
+      | Mensalidade (MZN)        |
 
   @smoke @TC-FLOW-ACA-006
   Scenario: Enrol a student in the class and charge the annual enrolment fee
@@ -98,7 +99,7 @@ Feature: Academic flow in a new centre
     And the course, the room and the class of the academic flow exist
     And the student of the academic flow is enrolled in its class
     When I open the fees of "Lúcia Teste"
-    Then the monthly fees of "Lúcia Teste" should be "Propina de Outubro, Propina de Novembro, Propina de Dezembro"
+    Then the monthly fees of "Lúcia Teste" should be "Mensalidade de Outubro, Mensalidade de Novembro, Mensalidade de Dezembro"
 
   @TC-FLOW-ACA-008
   Scenario: Pay the monthly fees one by one

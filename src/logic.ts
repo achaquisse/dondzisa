@@ -1,6 +1,7 @@
 import React from "react";
 import type { NavigateFunction } from "react-router-dom";
 import i18n from "./i18n.ts";
+import { errorDetail } from "./data/errors.ts";
 import { comparePt, formatMzn } from "./data/intl.ts";
 import type {
   ListPage,
@@ -57,7 +58,6 @@ import {
 } from "./data/receiptDelivery.ts";
 import type {
   CredentialsStatus,
-  CredentialStatus,
   ReceiptChannel,
   ReceiptDeliveryRequest,
   ReceiptDeliveryResult,
@@ -77,6 +77,7 @@ import {
   cancelledEnrolments,
   classInYear,
   classOpenForYear,
+  classRemainingYears,
   dayLabel,
   enrolmentFeeKey,
   enrolmentYearOptions,
@@ -88,7 +89,6 @@ import * as studentProfile from "./data/studentProfile.ts";
 import {
   INPUT_RULES as IR,
   phoneError,
-  sanitizeGrade,
   studentFormError,
   guardianError,
   ADULT_AGE,
@@ -109,10 +109,13 @@ import {
 import { downloadPdf, downloadXlsx } from "./data/reportExport.ts";
 import type { ExportDocument } from "./data/reportExport.ts";
 import { renameIdsInPlace, replaceIds, translateIds } from "./data/identity.ts";
-import { gradesView } from "./screens/grades.ts";
-import { attendanceView } from "./screens/attendance.ts";
 import { coursesView } from "./screens/courses.ts";
-import { testPlan, testsOf } from "./screens/courseTests.ts";
+import {
+  DEFAULT_EXAM_WEIGHT,
+  planError,
+  planOf,
+  planSummary,
+} from "./data/assessment.ts";
 import { studentsView } from "./screens/students.ts";
 import { expensesView } from "./screens/expenses.ts";
 import { reportsView } from "./screens/reports.ts";
@@ -149,12 +152,9 @@ type ManagementProps = {
   sendReceipt?: (
     request: ReceiptDeliveryRequest,
   ) => Promise<ReceiptDeliveryResult>;
+  /** Whether the centre's providers are configured (read by the Gestor). */
   messagingCredentials?: {
     load: () => Promise<CredentialsStatus>;
-    save: (
-      provider: string,
-      values: Record<string, string> | null,
-    ) => Promise<CredentialStatus>;
   };
   onStudentImagesChange?: (changes: StudentImageChange[]) => void;
   waitForStudentSaves?: () => Promise<void>;
@@ -203,11 +203,13 @@ export class Logic extends DCLogic {
     tab: "resumo",
     q: "",
     stuFilter: "all",
-    attTurma: "t1",
     att: {},
-    gradeTurma: "t1",
     grades: {},
-    payTab: "late",
+    cwTab: "alunos",
+    cwComp: "",
+    cwStu: null,
+    certFor: null,
+    payTab: "all",
     paid: {},
     cancelled: {},
     disc: {},
@@ -216,13 +218,12 @@ export class Logic extends DCLogic {
     pTo: DEFAULT_PAY_TO,
     pq: "",
     pCourse: "all",
-    pSort: "due",
+    pSort: "st",
     pDir: "asc",
     pPage: 0,
     pSize: DEFAULT_PAGE_SIZE,
     payInfo: {},
     rcCh: null,
-    payRef: "",
     expCat: "all",
     efCat: "serv",
     ef: {
@@ -240,8 +241,6 @@ export class Logic extends DCLogic {
     ocrPct: 0,
     form: {},
     newTurma: "t1",
-    enrollOpen: false,
-    enrollSel: "t4",
     docs: {},
     toast: null,
     sheet: null,
@@ -380,8 +379,8 @@ export class Logic extends DCLogic {
       tur: "courses",
       cdt: "courses",
       cds: "courses",
-      att: "attendance",
-      grd: "grades",
+      att: "courses",
+      cws: "courses",
       pay: "payments",
       xmp: "expenses",
       xl: "expenses",
@@ -577,7 +576,12 @@ export class Logic extends DCLogic {
           editOpen: false,
           docOpen: null,
           certOpen: false,
+          // Every receipt, as its close button does.
           rcpt: null,
+          rcCh: null,
+          profileReceipt: null,
+          enrolReceipt: null,
+          payMulti: null,
           spot: false,
           sheet: null,
           newOpen: false,
@@ -596,7 +600,6 @@ export class Logic extends DCLogic {
           xH: null,
           turmaOpen: false,
           payModal: null,
-          enrollOpen: false,
           tenantOpen: false,
           userOpen: false,
           newMenu: false,
@@ -899,16 +902,36 @@ export class Logic extends DCLogic {
     const S = this.state;
     const year = this.enrolYear();
     const today = localTodayIso();
+    const classOnly = S.wzMode === "class";
     const student =
-      S.wzMode === "existing"
+      S.wzMode === "existing" || classOnly
         ? this.D.students.find((x) => x.id === S.renewSid)
         : null;
+    // Enrolling in a class only (from the profile): any class still running
+    // that the student's enrolments (matrículas) cover.
     return this.D.turmas.filter(
       (t) =>
         !S.cancelledT?.[t.id] &&
-        classOpenForYear(t, year, today) &&
-        !(student?.turmas || []).includes(t.id),
+        classOpenForYear(t, classOnly ? 0 : year, today) &&
+        !(student?.turmas || []).includes(t.id) &&
+        !this.classEnrolmentBlock(
+          student || { years: [] },
+          t,
+          classOnly ? [] : [year],
+        ),
     );
+  }
+
+  /**
+   * Why `student` cannot join `turma`: it has no enrolment (matrícula) for a
+   * year in which the class still runs. `extraYears` are enrolments about to
+   * be made. "" when it can.
+   */
+  classEnrolmentBlock(student, turma, extraYears: number[] = []) {
+    const years = classRemainingYears(turma, localTodayIso());
+    const enrolled = [...studentEnrolmentYears(student), ...extraYears];
+    if (years.some((year) => enrolled.includes(year))) return "";
+    return `Sem matrícula válida para ${years.join("/")} · matricule o estudante nesse ano antes de o inscrever em ${turma.name}`;
   }
 
   /** The class chosen in the wizard, while it is still one it offers. */
@@ -929,32 +952,41 @@ export class Logic extends DCLogic {
   }
 
   /**
-   * The first tuition charged for an enrolment of `student` in `turma` made
-   * today (the tuition of every month is generated with the enrolment), or
-   * null when the class charges none.
+   * The tuition charges still to pay for an enrolment of `student` in `turma`
+   * made today (the tuition of every month is generated with the enrolment),
+   * in due order.
    */
-  firstTuition(student, turma) {
-    if (!turma) return null;
+  enrolmentTuitions(student, turma) {
+    if (!turma || !student) return [];
     const enr = [
       ...this.enrOf(student).filter((e) => e.id !== turma.id),
       this.newEnrolment(turma),
     ];
-    return (
-      studentCharges(
-        student,
-        {
-          turmas: this.D.turmas,
-          pastTurmas: this.D.pastTurmas || [],
-          courses: this.D.courses,
-        },
-        { ...this.state, enr: { [student.id]: enr } },
-        0,
-        TODAY_ISO,
-      ).find(
-        (c) =>
-          c.classId === turma.id && (c.st === "pending" || c.st === "late"),
-      ) || null
+    return studentCharges(
+      student,
+      {
+        turmas: this.D.turmas,
+        pastTurmas: this.D.pastTurmas || [],
+        courses: this.D.courses,
+      },
+      { ...this.state, enr: { [student.id]: enr } },
+      0,
+      TODAY_ISO,
+    ).filter(
+      (c) => c.classId === turma.id && (c.st === "pending" || c.st === "late"),
     );
+  }
+
+  /**
+   * The tuitions of the class chosen in the enrolment wizard (`all`) and the
+   * ones paid with the enrolment (`paid`): the first months chosen on the
+   * review step, the first one by default.
+   */
+  wizardTuitions(student, turma) {
+    const all = this.enrolmentTuitions(student, turma);
+    const sel = this.state.wzTui;
+    const n = sel && sel.turma === turma?.id ? sel.n : 1;
+    return { all, paid: all.slice(0, Math.max(0, Math.min(n, all.length))) };
   }
 
   /** Whether the enrolment wizard starts with the document and photo step. */
@@ -970,26 +1002,31 @@ export class Logic extends DCLogic {
   }
 
   /**
-   * Opens the enrolment wizard: for a new student, or (with `sid`) to enrol an
-   * existing student for another year.
+   * Opens the enrolment wizard: for a new student, (with `sid`) to enrol an
+   * existing student for another year, or (with `classOnly`) to enrol a
+   * student in one more class (class, tuition to pay, receipt).
    */
-  openEnrolment(opts: { sid?: string; year?: number } = {}) {
+  openEnrolment(
+    opts: { sid?: string; year?: number; classOnly?: boolean } = {},
+  ) {
     const existing = !!opts.sid;
     this.setState((st) => ({
       spot: false,
       newMenu: false,
       newOpen: true,
-      sheet: existing ? null : st.sheet,
-      wzMode: existing ? "existing" : "new",
+      // A class enrolment opens over the student's profile.
+      sheet: existing && !opts.classOnly ? null : st.sheet,
+      wzMode: existing ? (opts.classOnly ? "class" : "existing") : "new",
       renewSid: opts.sid || null,
       renewQ: "",
       enrolYear: opts.year ?? enrolmentYearOptions().preferred,
       newTurma: existing ? "" : (st.newTurma ?? ""),
       ed: null,
+      wzTui: null,
       ocr: 0,
       form: {},
       docs: {},
-      wz: existing ? 1 : 0,
+      wz: existing && !opts.classOnly ? 1 : 0,
       wzDir: "wzNext",
       docType: "bi",
       capMode: "camera",
@@ -1004,17 +1041,20 @@ export class Logic extends DCLogic {
   }
 
   /**
-   * What is paid today for an enrolment: the year's enrolment fee and, when
-   * `tuitionGross` is given, the first month of tuition, less any discount
-   * granted on the review step. Returns the state changes that record it.
+   * What is paid today for an enrolment: the year's enrolment fee (unless
+   * `feeKey` is null, when it was already paid) and the tuition charges in
+   * `tuitions`, less any discount granted on the review step. Returns the
+   * state changes that record it.
    */
-  enrolmentPayment(
-    feeKey: string,
-    tuitionKey: string | null,
-    tuitionGross: number,
-  ) {
-    const feeGross = this.enrolmentFee();
-    const scope = tuitionKey ? this.state.ed?.scope || "both" : "fee";
+  enrolmentPayment(feeKey: string | null, tuitions: any[] = []) {
+    const feeGross = feeKey ? this.enrolmentFee() : 0;
+    const grosses = tuitions.map((c) => c.gross ?? c.amt ?? 0);
+    const tuitionGross = grosses.reduce((a, b) => a + b, 0);
+    const scope = !tuitions.length
+      ? "fee"
+      : !feeKey
+        ? "tuition"
+        : this.state.ed?.scope || "both";
     const scopeGross =
       (scope !== "tuition" ? feeGross : 0) +
       (scope !== "fee" ? tuitionGross : 0);
@@ -1031,6 +1071,7 @@ export class Logic extends DCLogic {
                 Math.round((tuitionGross * discount.pct) / 100),
               ]
             : allocateDiscount(discount.amt, [feeGross, tuitionGross]);
+    const tuitionDiscs = allocateDiscount(tuitionDisc, grosses);
     const receiptNo = "2026/" + (this.state.rc ?? 1);
     const me = this.aData().users.find((u) => u.id === this.state.meU);
     const granted = (amt) =>
@@ -1049,10 +1090,15 @@ export class Logic extends DCLogic {
       no: receiptNo,
       by: me?.name || "",
     };
-    const keys = tuitionKey ? [feeKey, tuitionKey] : [feeKey];
-    const discounts = tuitionKey
-      ? { [feeKey]: granted(feeDisc), [tuitionKey]: granted(tuitionDisc) }
-      : { [feeKey]: granted(feeDisc) };
+    const keys = [
+      ...(feeKey ? [feeKey] : []),
+      ...tuitions.map((c) => c.k as string),
+    ];
+    const grossOf = new Map(tuitions.map((c, i) => [c.k, grosses[i]]));
+    const discounts = Object.fromEntries([
+      ...(feeKey ? [[feeKey, granted(feeDisc)]] : []),
+      ...tuitions.map((c, i) => [c.k, granted(tuitionDiscs[i])]),
+    ]);
     const netTotal = feeGross - feeDisc + (tuitionGross - tuitionDisc);
     return {
       error: "",
@@ -1063,7 +1109,7 @@ export class Logic extends DCLogic {
           ...Object.fromEntries(
             keys.map((k) => [
               k,
-              k === tuitionKey ? { ...receipt, gross: tuitionGross } : receipt,
+              grossOf.has(k) ? { ...receipt, gross: grossOf.get(k) } : receipt,
             ]),
           ),
         },
@@ -1090,16 +1136,15 @@ export class Logic extends DCLogic {
         by: receipt.by,
         total: netTotal,
         lines: [
-          { label: "Taxa de matrícula", gross: feeGross, disc: feeDisc },
-          ...(tuitionKey
-            ? [
-                {
-                  label: "1ª propina mensal",
-                  gross: tuitionGross,
-                  disc: tuitionDisc,
-                },
-              ]
+          ...(feeKey
+            ? [{ label: "Taxa de matrícula", gross: feeGross, disc: feeDisc }]
             : []),
+          ...tuitions.map((c, i) => ({
+            label: c.item,
+            gross: grosses[i],
+            disc: tuitionDiscs[i],
+            tuition: true,
+          })),
         ],
         discount: discount.amt ? discount : null,
       },
@@ -1131,56 +1176,6 @@ export class Logic extends DCLogic {
             "Não foi possível ler as credenciais" +
             (errorDetail(error) ? " · " + errorDetail(error) : ""),
         });
-    }
-  }
-
-  /**
-   * Saves (or with `null` removes) a provider's credentials. Removing them
-   * turns off the channel that uses them. Resolves true when saved.
-   */
-  async saveMessagingCredentials(
-    provider: string,
-    values: Record<string, string> | null,
-  ) {
-    const api = this.props.messagingCredentials;
-    const name = provider === "resend" ? "Resend" : "Twilio";
-    if (!api) {
-      this.say("Configuração de credenciais indisponível");
-      return false;
-    }
-    try {
-      const status = await api.save(provider, values);
-      this.setState(
-        (st) => ({
-          msgCreds: {
-            ...(st.msgCreds || EMPTY_CREDENTIALS),
-            [provider]: status,
-          },
-          ...(values
-            ? {}
-            : {
-                cs: {
-                  ...(st.cs || {}),
-                  [provider === "resend" ? "receiptEmail" : "receiptWhatsapp"]:
-                    false,
-                },
-              }),
-        }),
-        values ? undefined : () => this.persistChanges(),
-      );
-      this.say(
-        values
-          ? "Credenciais do " + name + " guardadas"
-          : "Credenciais do " + name + " removidas · envio directo desactivado",
-      );
-      return true;
-    } catch (error) {
-      this.say(
-        "Não foi possível guardar as credenciais do " +
-          name +
-          (errorDetail(error) ? " · " + errorDetail(error) : ""),
-      );
-      return false;
     }
   }
 
@@ -1220,10 +1215,24 @@ export class Logic extends DCLogic {
     if (!x) return null;
     const av = this.av(x.name);
     const lines = (r.lines || []).filter((line) => line.gross > 0);
-    const item =
-      "Matrícula " +
-      r.year +
-      (lines.length > 1 ? " · taxa e 1ª propina" : " · taxa de matrícula");
+    const tuitionN = lines.filter((line) => line.tuition).length;
+    const tuitionL =
+      tuitionN === 1
+        ? "1 mensalidade"
+        : tuitionN
+          ? tuitionN + " mensalidades"
+          : "";
+    const item = r.combined
+      ? "Pagamento de " + tuitionL
+      : r.classOnly
+        ? "Inscrição em " + r.turma + (tuitionL ? " · " + tuitionL : "")
+        : "Matrícula " +
+          r.year +
+          (tuitionN && lines.length > tuitionN
+            ? " · taxa e " + tuitionL
+            : tuitionN
+              ? " · " + tuitionL
+              : " · taxa de matrícula");
     const discL = r.discount
       ? r.discount.pct !== null && r.discount.pct !== undefined
         ? r.discount.pct + "% · " + (r.discount.reason || "")
@@ -1246,6 +1255,14 @@ export class Logic extends DCLogic {
       rows: [
         ["Data do pagamento", r.date],
         ...lines.map((line) => [line.label, this.fmt(line.gross)]),
+        ...(!r.discount && lines.some((line) => line.disc)
+          ? [
+              [
+                "Desconto",
+                "−" + this.fmt(lines.reduce((n, line) => n + line.disc, 0)),
+              ],
+            ]
+          : []),
         ...(r.discount
           ? [
               [
@@ -1278,8 +1295,28 @@ export class Logic extends DCLogic {
   }
 
   /** The PDF of a receipt view. */
+  /**
+   * Who issues the receipts: what the centre configured in Definições →
+   * Matrícula → Dados do recibo, or else the centre's own data.
+   */
+  receiptIssuer(): ReceiptDocument["centre"] {
+    const tn = this.D?.tenants[this.state.tenant] || {};
+    const cs = this.state.cs || {};
+    const pick = (own: unknown, fallback: unknown) =>
+      String(own ?? "").trim() || String(fallback ?? "").trim() || undefined;
+    return {
+      name: pick(cs.issuerName, tn.name) || "",
+      city: pick(cs.issuerCity, tn.city),
+      address: pick(cs.issuerAddress, tn.addr),
+      phone: pick(cs.issuerPhone, tn.phone),
+      email: pick(cs.issuerEmail, tn.email),
+      taxId: pick(cs.issuerTaxId, tn.nuit),
+      footer: pick(cs.issuerFooter, ""),
+      logo: pick(cs.issuerLogo, ""),
+    };
+  }
+
   receiptDocument(rc): ReceiptDocument {
-    const tn = this.D.tenants[this.state.tenant] || {};
     const x = this.D.students.find((y) => y.id === rc.sid) || {};
     const info = this.receiptInfo(rc);
     const deliveries: string[] = [];
@@ -1298,14 +1335,7 @@ export class Logic extends DCLogic {
       number: rc.no,
       amount: rc.amt,
       item: rc.item,
-      centre: {
-        name: tn.name || "",
-        city: tn.city,
-        address: tn.addr,
-        phone: tn.phone,
-        email: tn.email,
-        taxId: tn.nuit,
-      },
+      centre: this.receiptIssuer(),
       student: {
         name: rc.name,
         code: rc.code,
@@ -1324,9 +1354,8 @@ export class Logic extends DCLogic {
   }
 
   receiptText(rc) {
-    const tn = this.D.tenants[this.state.tenant] || {};
     return receiptMessage({
-      centreName: tn.name || "",
+      centreName: this.receiptIssuer().name,
       studentName: rc.name,
       receiptNumber: rc.no,
       amount: rc.amt,
@@ -1535,6 +1564,7 @@ export class Logic extends DCLogic {
   closedWizardState() {
     return {
       ed: null,
+      wzTui: null,
       newOpen: false,
       ocr: 0,
       form: {},
@@ -1612,7 +1642,7 @@ export class Logic extends DCLogic {
       allowed,
       reason: allowed
         ? ""
-        : `Não pode anular: inscrito em ${classes.length === 1 ? "1 turma" : classes.length + " turmas"} de ${year} e com ${tuitionPaid.length === 1 ? "1 propina paga" : tuitionPaid.length + " propinas pagas"}`,
+        : `Não pode anular: inscrito em ${classes.length === 1 ? "1 turma" : classes.length + " turmas"} de ${year} e com ${tuitionPaid.length === 1 ? "1 mensalidade paga" : tuitionPaid.length + " mensalidades pagas"}`,
       classes,
       feeKey: enrolmentFeeKey(student.id, year),
       feePaid: !!fee && fee.st === "paid",
@@ -1732,16 +1762,12 @@ export class Logic extends DCLogic {
     const age = ageOn(form.birth, localTodayIso());
     const minor = age !== null && age < ADULT_AGE;
     const id = `s${Date.now()}`;
-    // Every month of the class is charged from the enrolment on; the first
-    // one is paid with the enrolment.
-    const first = turma
-      ? this.firstTuition({ id, turmas: [turma.id], years: [year] }, turma)
-      : null;
-    const payment = this.enrolmentPayment(
-      enrolmentFeeKey(id, year),
-      first ? first.k : null,
-      first ? (first.gross ?? first.amt) : 0,
-    );
+    // Every month of the class is charged from the enrolment on; the months
+    // chosen on the review step are paid with the enrolment.
+    const tuitions = turma
+      ? this.wizardTuitions({ id, turmas: [], years: [year] }, turma).paid
+      : [];
+    const payment = this.enrolmentPayment(enrolmentFeeKey(id, year), tuitions);
     if (payment.error) {
       this.say(payment.error);
       return false;
@@ -1758,7 +1784,9 @@ export class Logic extends DCLogic {
       bi: form.bi || "",
       // Only minors have a guardian; fields typed before the date of birth
       // showed an adult are not kept.
+      birthplace: form.birthplace || "",
       gName: minor ? (form.gName || "").trim() : "",
+      gRel: minor ? (form.gRel || "").trim() : "",
       gPhone: minor ? (form.gPhone || "").trim() : "",
       turmas: turma ? [turma.id] : [],
       years: [year],
@@ -1814,6 +1842,71 @@ export class Logic extends DCLogic {
   }
 
   /** Enrols an existing student (wizard, "Estudante existente") for a year. */
+  /**
+   * Enrols the wizard's student in the chosen class (no enrolment fee: the
+   * student already has a matrícula for it) and records the tuition picked on
+   * the review step as paid, with one receipt.
+   */
+  enrolInClass() {
+    const S = this.state;
+    const student = this.D.students.find((x) => x.id === S.renewSid);
+    const turma = this.wizardTurma();
+    if (!student || !turma) {
+      this.say("Seleccione a turma em que o estudante vai ser inscrito");
+      return false;
+    }
+    if (turma.n >= turma.cap) {
+      this.say(turma.name + " está cheia");
+      return false;
+    }
+    const block = this.classEnrolmentBlock(student, turma);
+    if (block) {
+      this.say(block);
+      return false;
+    }
+    const tuitions = this.wizardTuitions(student, turma).paid;
+    const payment = tuitions.length
+      ? this.enrolmentPayment(null, tuitions)
+      : null;
+    if (payment?.error) {
+      this.say(payment.error);
+      return false;
+    }
+    const enr = this.addClassEnrolment(student, turma);
+    this.setState(
+      (st) => ({
+        ...(payment ? payment.patch!(st) : {}),
+        ...this.closedWizardState(),
+        ...(enr ? { enr: { ...(st.enr || {}), ...enr } } : {}),
+        newTurma: "",
+        sel: student.id,
+        sheet: "student",
+        tab: "resumo",
+        enrolReceipt: payment
+          ? {
+              ...payment.receipt,
+              classOnly: true,
+              sid: student.id,
+              turma: turma.name,
+            }
+          : null,
+      }),
+      () => {
+        this.persistChanges();
+        if (payment) this.autoDeliverReceipt();
+        this.loadStudentProfile(true);
+      },
+    );
+    this.say(
+      "Inscrito em " +
+        turma.name +
+        (payment
+          ? " · " + payment.summary
+          : " · nenhuma mensalidade paga hoje"),
+    );
+    return true;
+  }
+
   renewEnrolment() {
     const S = this.state;
     const student = this.D.students.find((s) => s.id === S.renewSid);
@@ -1841,9 +1934,14 @@ export class Logic extends DCLogic {
     // The fee kept when an earlier enrolment for this year was cancelled
     // without refund counts for the new one.
     const feeKept = this.enrolmentFeeKept(student, year);
-    const payment = feeKept
-      ? { error: "", patch: () => ({}), summary: "taxa já paga" }
-      : this.enrolmentPayment(enrolmentFeeKey(student.id, year), null, 0);
+    const tuitions = turma ? this.wizardTuitions(student, turma).paid : [];
+    const payment =
+      feeKept && !tuitions.length
+        ? { error: "", patch: () => ({}), summary: "taxa já paga" }
+        : this.enrolmentPayment(
+            feeKept ? null : enrolmentFeeKey(student.id, year),
+            tuitions,
+          );
     if (payment.error) {
       this.say(payment.error);
       return false;
@@ -2120,6 +2218,41 @@ export class Logic extends DCLogic {
       }
     );
   }
+  /** The signed-in user's role in the current centre. */
+  centreRole(): "gestor" | "secretaria" | "professor" {
+    if (this.state.role === "prof") return "professor";
+    const slug = (this.D.tenants[this.state.tenant] || {}).slug;
+    const me =
+      this.state.meU && this.aData().users.find((u) => u.id === this.state.meU);
+    // A platform administrator accessing the centre acts as its manager; the
+    // demo (no signed-in user) is the manager too.
+    if (!me || isAccessingCentre(slug)) return "gestor";
+    const role = me.cen?.[slug];
+    return role === "secretaria" || role === "professor" ? role : "gestor";
+  }
+  /** What the user may do in a class page (see screens/classWorkspace.ts). */
+  classPermissions() {
+    const role = this.centreRole();
+    return {
+      teach: role === "gestor" || role === "professor",
+      manage: role === "gestor",
+      send: role === "gestor" || role === "secretaria",
+    };
+  }
+  /** Opens a class page (Turmas → turma) on one of its separators. */
+  openClass(id: string, tab = "alunos", extra: Record<string, any> = {}) {
+    this.go("courses", {
+      tDetail: id,
+      cwTab: tab,
+      cwComp: "",
+      cwStu: null,
+      certFor: null,
+      attDate: null,
+      attRep: null,
+      spot: false,
+      ...extra,
+    });
+  }
   myTurmas() {
     const ok = this.D.turmas.filter(
       (t) => !(this.state.cancelledT || {})[t.id],
@@ -2158,7 +2291,8 @@ export class Logic extends DCLogic {
   }
 
   enrolmentFee(): number {
-    const fee = this.D?.tenants[this.state.tenant]?.fee;
+    const fee =
+      this.state.cs?.enrolmentFee ?? this.D?.tenants[this.state.tenant]?.fee;
     return typeof fee === "number" ? fee : 0;
   }
 
@@ -2580,10 +2714,8 @@ export class Logic extends DCLogic {
     const navDef = [
       ["dash", "Painel", "space_dashboard", 1],
       ["students", isProf ? "Os meus estudantes" : "Estudantes", "groups", 1],
-      ["courses", isProf ? "As minhas turmas" : "Cursos e turmas", "school", 1],
-      ["attendance", "Presenças", "how_to_reg", 1],
-      ["grades", "Avaliações e exames", "grading", 1],
-      ["payments", "Propinas", "payments", 0],
+      ["courses", isProf ? "As minhas turmas" : "Turmas", "school", 1],
+      ["payments", "Mensalidades", "payments", 0],
       ["expenses", "Despesas", "receipt_long", 0],
       ["reports", "Relatórios", "monitoring", 0],
       ["settings", "Definições", "settings", 0],
@@ -2604,8 +2736,6 @@ export class Logic extends DCLogic {
       dash: "Geral",
       students: "Académico",
       courses: "Académico",
-      attendance: "Académico",
-      grades: "Académico",
       payments: "Finanças",
       expenses: "Finanças",
       reports: "Finanças",
@@ -2649,14 +2779,13 @@ export class Logic extends DCLogic {
     const shortL = {
       dash: "Painel",
       students: "Estudantes",
-      payments: "Propinas",
+      payments: "Mensalidades",
       reports: "Relatórios",
-      attendance: "Presenças",
-      grades: "Notas",
+      courses: "Turmas",
     };
     const mobileTabs = [
       ...(isProf
-        ? ["dash", "students", "attendance", "grades"]
+        ? ["dash", "students", "courses"]
         : ["dash", "students", "payments", "reports"]
       ).map((id) => {
         const n = navItems.find((x) => x.id === id);
@@ -2724,8 +2853,7 @@ export class Logic extends DCLogic {
         : [];
     const spotTotal = spotSrc.length + spotClassSrc.length;
     const si = Math.min(S.si || 0, Math.max(spotTotal - 1, 0));
-    const openClass = (t) =>
-      this.go("courses", { spot: false, sq: "", si: 0, tDetail: t.id });
+    const openClass = (t) => this.openClass(t.id, "alunos", { sq: "", si: 0 });
     const openStu = (s) =>
       this.setState({
         spot: false,
@@ -2760,15 +2888,25 @@ export class Logic extends DCLogic {
           [
             "how_to_reg",
             "Marcar presenças",
-            () => this.go("attendance", { spot: false }),
+            () =>
+              myT[0]
+                ? this.openClass(myT[0].id, "presencas")
+                : this.go("courses", { spot: false }),
           ],
-          ["grading", "Lançar notas", () => this.go("grades", { spot: false })],
+          [
+            "grading",
+            "Lançar notas",
+            () =>
+              myT[0]
+                ? this.openClass(myT[0].id, "avaliacoes")
+                : this.go("courses", { spot: false }),
+          ],
         ].map(([icon, label, onClick]) => ({ icon, label, onClick }))
       : [
           ["person_add", "Registar novo estudante", () => this.openEnrolment()],
           [
             "payments",
-            "Ver propinas em atraso",
+            "Ver mensalidades em atraso",
             () => this.go("payments", { spot: false, payTab: "late" }),
           ],
           [
@@ -2780,10 +2918,16 @@ export class Logic extends DCLogic {
     // Enrolment wizard: a new student (document and photo when the centre
     // captures them, personal data, contact, class, review) or an existing
     // student enrolled for another year (student, class, review).
-    const wzMode = S.wzMode === "existing" ? "existing" : "new";
+    const wzMode =
+      S.wzMode === "existing" || S.wzMode === "class" ? S.wzMode : "new";
+    const wzClassOnly = wzMode === "class";
     const wzCapture = this.documentCaptureEnabled();
-    const WZK: Array<[string, string]> =
-      wzMode === "existing"
+    const WZK: Array<[string, string]> = wzClassOnly
+      ? [
+          ["class", "Turma"],
+          ["review", "Revisão"],
+        ]
+      : wzMode === "existing"
         ? [
             ["student", "Estudante"],
             ["class", "Turma"],
@@ -2829,7 +2973,7 @@ export class Logic extends DCLogic {
     const wzYear = this.enrolYear();
     const wzYearOpts = enrolmentYearOptions();
     const wzStudent =
-      wzMode === "existing"
+      wzMode === "existing" || wzClassOnly
         ? D.students.find((x) => x.id === S.renewSid) || null
         : null;
     const fv = (k) => (S.form || {})[k] || "—";
@@ -2847,8 +2991,19 @@ export class Logic extends DCLogic {
       ],
       ["Professor", wzTurma ? wzTurma.prof : "—"],
     ];
-    const reviewGroups: Array<[string, string, string[][]]> =
-      wzMode === "existing"
+    const reviewGroups: Array<[string, string, string[][]]> = wzClassOnly
+      ? [
+          [
+            "Estudante",
+            "",
+            [
+              ["Nome", wzStudent?.name || "—"],
+              ["Código", wzStudent?.code || "—"],
+            ],
+          ],
+          ["Inscrição", "class", wzTurmaRows],
+        ]
+      : wzMode === "existing"
         ? [
             [
               "Estudante",
@@ -2931,6 +3086,8 @@ export class Logic extends DCLogic {
           ];
     const wzReview = reviewGroups.map(([title, step, rows]) => ({
       title,
+      // The student of a class enrolment is fixed: nothing to edit.
+      canEdit: step !== "",
       onEdit: () => toStep(stepOf(step)),
       rows: rows.map(([k, v]) => ({
         k,
@@ -3112,30 +3269,6 @@ export class Logic extends DCLogic {
         )) ||
       {};
     const TD = DB.teacher || {};
-    const et = D.turmas.find((t) => t.id === S.enrollSel) || null;
-    const enrollTurmaOk =
-      !!et &&
-      !s.turmas.includes(et.id) &&
-      et.n < et.cap &&
-      !S.cancelledT[et.id];
-    // Selected attendance class and class chips (attendance and grades).
-    const tChips = (cur, key) =>
-      myT.map((t) => ({
-        name: t.name,
-        time: t.days + " · " + t.time.slice(0, 5),
-        onClick: () =>
-          this.setState(
-            key === "attTurma"
-              ? { attTurma: t.id, attDate: null, attRep: null }
-              : { [key]: t.id },
-          ),
-        ...this.sel(cur === t.id),
-      }));
-    const at =
-      this.D.turmas.find((t) => t.id === S.attTurma) ||
-      myT[0] ||
-      this.turma(null);
-
     // Month lookups and expense helpers shared by payments, expenses and
     // reports.
     const MI = {
@@ -3374,7 +3507,7 @@ export class Logic extends DCLogic {
       ["cur", "Cursos, turmas e horários"],
       ["att", "Presenças"],
       ["grd", "Avaliações e exames"],
-      ["pay", "Propinas e recibos"],
+      ["pay", "Mensalidades e recibos"],
       ["exp", "Despesas"],
       ["rep", "Relatórios"],
       ["set", "Definições"],
@@ -3534,34 +3667,20 @@ export class Logic extends DCLogic {
         "Digitalize o BI para preencher automaticamente",
       ],
       courses: [
-        isProf ? "As minhas turmas" : "Cursos e turmas",
+        isProf ? "As minhas turmas" : "Turmas",
         isProf
-          ? "2 turmas atribuídas"
+          ? myT.length +
+            (myT.length === 1 ? " turma atribuída" : " turmas atribuídas")
           : D.courses.length +
             " cursos · " +
             D.turmas.length +
-            " turmas activas",
-      ],
-      attendance: ["Presenças", at.name + " · " + at.time],
-      grades: [
-        "Avaliações e exames",
-        (
-          this.D.turmas.find((t) => t.id === S.gradeTurma) ||
-          myT[0] ||
-          this.turma(null)
-        ).name +
-          " · " +
-          (
-            this.D.turmas.find((t) => t.id === S.gradeTurma) ||
-            myT[0] ||
-            this.turma(null)
-          ).time,
+            " turmas · presenças, avaliações e certificados",
       ],
       payments: [
-        "Propinas",
+        "Mensalidades",
         "Taxa de inscrição anual " +
           fmt(this.enrolmentFee()) +
-          " · propinas vencem a dia " +
+          " · mensalidades vencem a dia " +
           tuitionRules(S.cs).dueDay,
       ],
       expenses: ["Despesas", "Pagamentos, compras, salários e serviços"],
@@ -3576,11 +3695,15 @@ export class Logic extends DCLogic {
     const MA = DB.module_alerts || {};
     const alertsFor = {
       payments: MA.payments,
-      attendance: isProf
-        ? (TD.tasks || []).filter((t) => t.kind === "attendance").length
-        : MA.attendance,
-      grades: isProf ? TD.pending_grade_count : MA.grades,
-      courses: isProf ? 0 : MA.courses,
+      // Classes without today's attendance, students awaiting an exam or a
+      // resit and (for managers) classes without a teacher.
+      courses:
+        (isProf
+          ? (TD.tasks || []).filter((t) => t.kind === "attendance").length +
+            (Number(TD.pending_grade_count) || 0)
+          : (Number(MA.attendance) || 0) +
+            (Number(MA.grades) || 0) +
+            (Number(MA.courses) || 0)) || 0,
       expenses: MA.expenses,
       settings: MA.settings,
     };
@@ -3588,7 +3711,7 @@ export class Logic extends DCLogic {
       [
         "students",
         "students",
-        "Inscrições",
+        "Estudantes",
         isProf
           ? "Os estudantes das suas turmas"
           : "Inscrever estudantes e gerir inscrições",
@@ -3604,36 +3727,14 @@ export class Logic extends DCLogic {
         "estudantes com mensalidades em atraso",
       ],
       [
-        "attendance",
-        "attendance",
-        "Presenças",
-        "Registo de presenças por turma",
-        "how_to_reg",
-        "turmas de hoje sem presenças registadas",
-      ],
-      [
-        "grades",
-        "grades",
-        "Avaliações",
-        "Testes, exames e notas finais",
-        "grading",
-        "estudantes com notas por lançar",
-      ],
-      [
-        "certificates",
-        null,
-        "Certificados",
-        "Certificados de conclusão de turma",
-        "workspace_premium",
-        "",
-      ],
-      [
         "courses",
         "courses",
         "Turmas",
-        isProf ? "As turmas que lecciona" : "Turmas e cursos do centro",
+        isProf
+          ? "Presenças, notas e certificados das suas turmas"
+          : "Presenças, avaliações e certificados por turma",
         "school",
-        "turmas sem professor",
+        "tarefas pendentes nas turmas",
       ],
       [
         "expenses",
@@ -3680,20 +3781,45 @@ export class Logic extends DCLogic {
     const alertTotal = modules.filter((m) => m.count).length;
 
     const authV = this.authVals();
-    // Grades screen: built only when the grades screen is open.
-    const gradesVals =
-      S.screen === "grades" ? gradesView.call(this, { D, S, tn }) : null;
-    // Attendance screen: built only when the attendance screen is open.
-    const attendanceVals =
-      S.screen === "attendance"
-        ? attendanceView.call(this, { D, S, at })
-        : null;
+    // Assessment plan of a course (Definições → Cursos, or the course page).
     const openTests = (course) =>
-      course &&
-      this.setState({
-        tEditFor: course.id,
-        tEdit: testsOf(course).map((t) => ({ ...t, peso: String(t.peso) })),
-      });
+      course && this.setState({ planEdit: course.id });
+    const planCourse = S.planEdit && D.courses.find((c) => c.id === S.planEdit);
+    const planEditor = planCourse
+      ? {
+          course: planCourse.name,
+          plan: planOf(planCourse),
+          own: !!planCourse.assessment,
+          canEdit: this.classPermissions().manage,
+          graded: Object.keys(S.grades || {}).some((key) =>
+            [...D.turmas, ...(D.pastTurmas || [])].some(
+              (t) => t.course === planCourse.id && key.startsWith(t.id),
+            ),
+          ),
+          onClose: () => this.setState({ planEdit: null }),
+          onSave: (plan) => {
+            const error = planError(plan);
+            if (error) {
+              this.say(error);
+              return false;
+            }
+            planCourse.assessment = {
+              types: plan.types.map((t) => ({
+                id: t.id,
+                name: t.name.trim(),
+                count: t.count,
+              })),
+              exam: plan.exam,
+              resit: plan.exam && plan.resit,
+              examWeight: plan.exam ? plan.examWeight : DEFAULT_EXAM_WEIGHT,
+            };
+            delete planCourse.tests;
+            this.setState({ planEdit: null });
+            this.say("Plano de avaliação de " + planCourse.name + " guardado");
+            return true;
+          },
+        }
+      : null;
     // Courses screen and class dialogs: built only when the courses screen or a
     // class dialog (edit, detail, form) is open.
     const coursesVals =
@@ -3707,6 +3833,7 @@ export class Logic extends DCLogic {
             myT,
             openCatalog,
             openTests,
+            perms: this.classPermissions(),
           })
         : null;
     // Student list: built only when the student list is open.
@@ -3842,8 +3969,6 @@ export class Logic extends DCLogic {
       !!S.photoOpen ||
       !!S.editOpen ||
       !!S.docOpen ||
-      !!S.certOpen ||
-      !!S.enrollOpen ||
       !!S.profileReceipt ||
       (S.screen === "students" && !!S.rcCh)
         ? studentProfileView.call(this, { D, S, curTurmaIds, fmt, isProf, s })
@@ -3860,12 +3985,18 @@ export class Logic extends DCLogic {
       {};
     const rc = rcBase.rows ? this.receiptView(rcBase) : rcBase;
     this._rc = rcBase.rows ? rcBase : null;
-    // New-student wizard and enrolment dialog: built only when the new-student
-    // wizard or the enrolment dialog is open.
-    const newStudentVals =
-      !!S.newOpen || !!S.enrollOpen
-        ? newStudentView.call(this, { D, S, fmt, s })
-        : null;
+    // Enrolment wizard: built only while it is open.
+    const newStudentVals = S.newOpen
+      ? newStudentView.call(this, { D, S, fmt, s })
+      : null;
+    const classUnused = (turma) =>
+      !!turma &&
+      !(+turma.n > 0) &&
+      !D.students.some((st) => (st.turmas || []).includes(turma.id)) &&
+      !Object.values(S.enr || {}).some(
+        (list) =>
+          Array.isArray(list) && list.some((entry) => entry?.id === turma.id),
+      );
     return {
       ...newStudentVals,
       ...studentProfileVals,
@@ -3876,8 +4007,7 @@ export class Logic extends DCLogic {
       ...expensesVals,
       ...studentsVals,
       ...coursesVals,
-      ...attendanceVals,
-      ...gradesVals,
+      planEditor,
       ...authV,
       mobile,
       desktop: !mobile,
@@ -4045,7 +4175,7 @@ export class Logic extends DCLogic {
       },
       goAttendance: (e) => {
         e.preventDefault();
-        this.go("attendance");
+        this.go("courses");
       },
       hdrStu: ["Geral", "Académico"].includes(grp[scr]),
       isDashG: S.screen === "dash" && !isProf,
@@ -4059,8 +4189,6 @@ export class Logic extends DCLogic {
       isStudents: S.screen === "students",
       isStudent: S.sheet === "student",
       isNew: S.newOpen,
-      isAttendance: S.screen === "attendance",
-      isGrades: S.screen === "grades",
       isPayments: S.screen === "payments",
       isExpenses: S.screen === "expenses",
       isReports: S.screen === "reports",
@@ -4096,35 +4224,6 @@ export class Logic extends DCLogic {
       tabPres: S.tab === "presencas",
       tabAval: S.tab === "avaliacoes",
       tabDocs: S.tab === "documentos",
-      openEnroll: () => this.setState({ enrollOpen: true, enrollSel: "" }),
-      closeEnroll: () => this.setState({ enrollOpen: false }),
-      enrollOpen: S.enrollOpen,
-      enrollFee: et ? fmt(this.course(et.course).price) : "—",
-      enrollCanConfirm: enrollTurmaOk,
-      confirmEnroll: () => {
-        const student = this.D.students.find((x) => x.id === s.id);
-        if (!student || !et || !enrollTurmaOk) {
-          this.say("Seleccione uma turma com vagas");
-          return;
-        }
-        const enr = this.addClassEnrolment(student, et);
-        this.setState(
-          (st) => ({
-            enrollOpen: false,
-            ...(enr ? { enr: { ...(st.enr || {}), ...enr } } : {}),
-          }),
-          () => this.persistChanges(),
-        );
-        this.say("Inscrito em " + et.name);
-      },
-      avExamIn: S.examIn == null ? "" : S.examIn,
-      onAvExamIn: (e) =>
-        this.setState({ examIn: sanitizeGrade(e.target.value) }),
-      avCanCert: false,
-      certOpen: !!S.certOpen,
-      openCert: () => this.setState({ certOpen: true }),
-      closeCert: () => this.setState({ certOpen: false }),
-      printCert: () => this.say("Certificado enviado para impressão"),
       openAddDoc: () =>
         this.setState({
           docOpen: { mode: "add" },
@@ -4166,10 +4265,6 @@ export class Logic extends DCLogic {
       removePhoto: () => this.removeStudentPhoto(),
       editOpen: !!S.editOpen,
       closeEdit: () => this.setState({ editOpen: false }),
-      onEiGender: (e) => {
-        const v = e.target.value;
-        this.setState((st) => ({ ei: { ...st.ei, g: v } }));
-      },
       docOpen: !!S.docOpen,
       closeDoc: () => this.setState({ docOpen: null }),
       docTitle: S.docOpen
@@ -4225,29 +4320,33 @@ export class Logic extends DCLogic {
       newEnrolmentFee: fmt(this.enrolmentFee()),
       // Enrolment wizard (see the step definitions above).
       wzExisting: wzMode === "existing",
-      wzModes: [
-        ["new", "Novo estudante", "person_add"],
-        ["existing", "Estudante existente", "how_to_reg"],
-      ].map(([id, label, icon]) => ({
-        id,
-        label,
-        icon,
-        on: wzMode === id,
-        pick: () => {
-          if (wzMode === id) return;
-          this.setState((st) => ({
-            wzMode: id,
-            wz: 0,
-            wzDir: "wzNext",
-            renewSid: null,
-            renewQ: "",
-            ed: null,
-            newTurma: id === "existing" ? "" : st.newTurma,
-          }));
-        },
-      })),
+      wzClassOnly,
+      // A class enrolment from the profile has a fixed student and no year.
+      wzModes: (wzClassOnly
+        ? []
+        : [
+            ["new", "Novo estudante", "person_add"],
+            ["existing", "Estudante existente", "how_to_reg"],
+          ].map(([id, label, icon]) => ({
+            id,
+            label,
+            icon,
+            on: wzMode === id,
+            pick: () => {
+              if (wzMode === id) return;
+              this.setState((st) => ({
+                wzMode: id,
+                wz: 0,
+                wzDir: "wzNext",
+                renewSid: null,
+                renewQ: "",
+                ed: null,
+                newTurma: id === "existing" ? "" : st.newTurma,
+              }));
+            },
+          }))) as any[],
       wzYear,
-      wzYearChoice: wzYearOpts.years.length > 1,
+      wzYearChoice: !wzClassOnly && wzYearOpts.years.length > 1,
       wzYears: wzYearOpts.years.map((y) => ({
         label: String(y),
         sub:
@@ -4267,12 +4366,9 @@ export class Logic extends DCLogic {
             };
           }),
       })),
-      wzYearNote:
-        wzYear === BASE_ENROLMENT_YEAR
-          ? ""
-          : "As propinas de " +
-            wzYear +
-            " são geradas no início do ano lectivo. Hoje paga-se apenas a taxa de matrícula.",
+      wzYearNote: wzClassOnly
+        ? "Cada mês em que a turma decorre gera uma mensalidade. No passo seguinte escolhe as mensalidades a pagar já com a inscrição."
+        : "Cada mês em que a turma decorre gera uma mensalidade. No passo seguinte escolhe as mensalidades a pagar já com a matrícula.",
       wzStudentName: wzStudent ? wzStudent.name : "",
       renewQ: S.renewQ || "",
       onRenewQ: (e) => this.setState({ renewQ: e.target.value }),
@@ -4292,8 +4388,9 @@ export class Logic extends DCLogic {
       wzReview,
       wzAnim: S.wzDir || "wzNext",
       wzName: WZ[wz],
-      wzTitle:
-        wzMode === "existing"
+      wzTitle: wzClassOnly
+        ? "Nova inscrição" + (wzStudent ? " · " + wzStudent.name : "")
+        : wzMode === "existing"
           ? wzStudent
             ? "Matrícula " + wzYear + " · " + wzStudent.name
             : "Matrícula " + wzYear
@@ -4305,14 +4402,16 @@ export class Logic extends DCLogic {
         wz === 0 ? this.setState({ newOpen: false }) : toStep(wz - 1),
       wzNextLabel:
         wzKey === "review"
-          ? wzMode === "existing"
-            ? "Confirmar matrícula"
-            : "Matricular estudante"
+          ? wzClassOnly
+            ? "Confirmar inscrição"
+            : wzMode === "existing"
+              ? "Confirmar matrícula"
+              : "Matricular estudante"
           : wzKey === "doc" && !Object.keys(S.cap || {}).length
             ? "Continuar sem documento"
             : wzKey === "doc" && !S.docs.foto
               ? "Continuar sem fotografia"
-              : wzKey === "class" && !wzTurma
+              : wzKey === "class" && !wzTurma && !wzClassOnly
                 ? wzMode === "existing"
                   ? "Manter turmas"
                   : "Saltar"
@@ -4340,8 +4439,13 @@ export class Logic extends DCLogic {
           this.say("Seleccione o estudante a matricular");
           return;
         }
+        if (wzKey === "class" && wzClassOnly && !wzTurma) {
+          this.say("Seleccione a turma em que o estudante vai ser inscrito");
+          return;
+        }
         if (wzKey === "review") {
-          if (wzMode === "existing") this.renewEnrolment();
+          if (wzClassOnly) this.enrolInClass();
+          else if (wzMode === "existing") this.renewEnrolment();
           else this.registerStudent();
           return;
         }
@@ -4369,7 +4473,6 @@ export class Logic extends DCLogic {
         this.setState({ camOpen: null });
         if (target) this.captureImage(target, { target: { files: [file] } });
       },
-      goTestSettings: () => this.go("settings", { setTab: "centres" }),
       tEditOpen: !!S.tEdit,
       closeTEdit: () => this.setState({ tEdit: null, tEditFor: null }),
       backCourses: () => this.setState({ courseSel: null }),
@@ -4399,20 +4502,44 @@ export class Logic extends DCLogic {
             D.turmas.find((t) => t.id === S.tCancel),
           )
         : "",
+      tcDeletes: classUnused(D.turmas.find((t) => t.id === S.tCancel)),
       closeTCancel: () => this.setState({ tCancel: null }),
       confirmTCancel: () => {
+        const id = S.tCancel;
+        const turma = D.turmas.find((t) => t.id === id);
+        if (!turma) {
+          this.setState({ tCancel: null });
+          return;
+        }
+        if (classUnused(turma)) {
+          D.turmas.splice(D.turmas.indexOf(turma), 1);
+          this.setState((st) => {
+            const { [id]: _removed, ...cancelledT } = st.cancelledT || {};
+            return {
+              cancelledT,
+              tCancel: null,
+              tDetail: st.tDetail === id ? null : st.tDetail,
+            };
+          });
+          this.say("Turma sem inscritos eliminada · horário libertado");
+          return;
+        }
         this.setState((st) => ({
-          cancelledT: { ...st.cancelledT, [st.tCancel]: true },
+          cancelledT: { ...st.cancelledT, [id]: true },
           tCancel: null,
         }));
         this.say("Turma anulada · horário libertado");
       },
-      closeTd: () => this.setState({ tDetail: null }),
-      tdCanCourse: !isProf,
+      closeTd: () => this.setState({ tDetail: null, tdRoster: null }),
       clearTf: () => this.setState({ tfSt: "all", tfFrom: "all", tfTo: "all" }),
       turmasTitle: isProf ? "Turmas atribuídas" : "Todas as turmas",
       turmaOpen: S.turmaOpen && S.turmaForm?.centre === curS,
       turmaForm: S.turmaForm || {},
+      turmaTitle: S.turmaForm?.id ? "Editar turma" : "Nova turma",
+      turmaSaveL: S.turmaForm?.id ? "Guardar alterações" : "Criar turma",
+      turmaCourseLocked:
+        !!S.turmaForm?.id &&
+        D.students.some((x) => x.turmas.includes(S.turmaForm.id)),
       onTurmaField: (field) => (event) =>
         this.setState((state) => {
           const form = { ...state.turmaForm, [field]: event.target.value };
@@ -4428,30 +4555,42 @@ export class Logic extends DCLogic {
           return { turmaForm: form };
         }),
       closeTurma: () => this.setState({ turmaOpen: false, turmaForm: null }),
+      turmaRecMonths: ((months) =>
+        months
+          ? "Duração recomendada pelo curso: " +
+            months +
+            (months === 1 ? " mês" : " meses")
+          : "")(this.course(S.turmaForm?.course)?.months),
       dayChips,
       courseOpts: D.courses.map((course) => ({
         id: course.id,
         name: course.name,
       })),
       roomOpts: D.rooms || [],
-      profOpts: availableProfessors,
-      attTurmas: tChips(S.attTurma, "attTurma"),
-      attDateMin: at.sd || "",
+      profOpts: ((turma) =>
+        turma?.profId &&
+        !availableProfessors.some((user) => user.id === turma.profId)
+          ? [
+              ...availableProfessors,
+              { id: turma.profId, name: turma.prof, email: "—" },
+            ]
+          : availableProfessors)(
+        S.turmaForm?.id && D.turmas.find((t) => t.id === S.turmaForm.id),
+      ),
+      closeAttReport: () => this.setState({ attRep: null }),
+      openClassReport: () => this.setState({ attRep: { kind: "class" } }),
+      openStudentReport: (id) =>
+        this.setState({ attRep: { kind: "student", id } }),
       onAttDate: (event) =>
         isIsoDate(event.target.value) &&
         this.setState({ attDate: event.target.value }),
-      openClassReport: () => this.setState({ attRep: { kind: "class" } }),
-      closeAttReport: () => this.setState({ attRep: null }),
-      openStudentReport: (id) =>
-        this.setState({ attRep: { kind: "student", id } }),
-      gradeTurmas: tChips(S.gradeTurma, "gradeTurma"),
-      saveGrades: () => this.say("Notas guardadas"),
       pqV: S.pq,
       pCourseV: S.pCourse,
       payCourseOpts: D.courses.map((c) => ({ id: c.id, label: c.name })),
       pCourseBd: S.pCourse === "all" ? "#E3DCDE" : "#1F1A1C",
       onPFrom: (e) => {
         const v = String(e.target.value);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
         this.setState((st) => ({
           pFrom: v,
           pTo: st.pTo < v ? v : st.pTo,
@@ -4460,6 +4599,7 @@ export class Logic extends DCLogic {
       },
       onPTo: (e) => {
         const v = String(e.target.value);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
         this.setState((st) => ({
           pTo: v,
           pFrom: st.pFrom > v ? v : st.pFrom,
@@ -4475,27 +4615,8 @@ export class Logic extends DCLogic {
       clearPayFilters: () =>
         this.setState({ pq: "", pCourse: "all", pPage: 0 }),
       closeCv: () => this.setState({ cView: null }),
-      payRefV: S.payRef,
-      onPayRef: (e) => this.setState({ payRef: e.target.value }),
       payOpen: !!S.payModal,
       closePay: () => this.setState({ payModal: null, pd: null }),
-      cancelCharge: () => {
-        const p = S.payModal,
-          stu = D.students.find((y) => y.name === p.student);
-        this.setState({
-          payModal: null,
-          act: {
-            type: "waive",
-            sid: stu && stu.id,
-            k: p.k,
-            item: p.item,
-            amt: p.amt,
-            student: p.student,
-          },
-          actReason: "",
-          actNote: "",
-        });
-      },
       xToday: () => this.setState({ xMonth: 10 }),
       goRec: () => this.setState({ xTab: "rec" }),
       goRep: () => this.go("reports", { repTab: "desp" }),
@@ -4634,13 +4755,15 @@ export class Logic extends DCLogic {
         detail: [
           fmt(course.price || 0) + "/mês",
           course.months
-            ? course.months + (course.months === 1 ? " mês" : " meses")
+            ? course.months +
+              (course.months === 1 ? " mês" : " meses") +
+              " (recomendado)"
             : course.dur || "",
           course.levels,
         ]
           .filter(Boolean)
           .join(" · "),
-        tests: testPlan(course),
+        tests: planSummary(planOf(course)),
         configureTests: () => openTests(course),
         canDelete: ![...D.turmas, ...(D.pastTurmas || [])].some(
           (turma) => turma.course === course.id,
@@ -4696,14 +4819,4 @@ function sentLabel(at: string | undefined) {
         hour: "2-digit",
         minute: "2-digit",
       });
-}
-
-/** The API problem detail of a failed request, or the error message. */
-function errorDetail(error: unknown): string {
-  const data = (error as any)?.response?.data;
-  return (
-    (data && typeof data === "object" && (data.detail || data.title)) ||
-    (error instanceof Error ? error.message : "") ||
-    ""
-  );
 }

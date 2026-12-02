@@ -12,6 +12,7 @@ import {
   tuitionRules,
 } from "./tuition.ts";
 import type { ManagementData, WireData, WireItem } from "./resources.ts";
+import { STATUS_RANK, gradeResult, planOf, readScores } from "./assessment.ts";
 
 export const REFERENCE_DATE = "2026-10-01";
 
@@ -445,26 +446,28 @@ export const attendanceRate = (
   classId?: string,
 ) => summariseAttendance(attendanceEntries(ops, { studentId, classId })).rate;
 
+/** The grades of a student in a class, read with the plan of its course. */
 export function gradeSummary(
-  classId: string,
+  cls: { id: string; course?: string } | undefined,
   studentId: string,
   ops: Operations,
+  courses: readonly any[],
 ) {
-  const hash = hashCode(studentId);
-  const values: Record<string, unknown> = {
-    t1: 9 + (hash % 9),
-    t2: 8 + ((hash >> 2) % 10),
-    tr: 11 + ((hash >> 3) % 8),
-    ex: "",
-    ...(ops.grades?.[classId + studentId] || {}),
+  const classId = cls?.id ?? "";
+  const plan = planOf(courses.find((course) => course.id === cls?.course));
+  const scores = readScores(
+    ops.grades?.[classId + studentId],
+    ops.exam?.[studentId + classId],
+  );
+  const result = gradeResult(plan, scores);
+  return {
+    plan,
+    scores,
+    result: result.status,
+    average: result.frequency,
+    final: result.final,
+    detail: result,
   };
-  const num = (value: unknown) => parseFloat(String(value).replace(",", "."));
-  const average = (num(values.t1) + num(values.t2) + num(values.tr)) / 3;
-  const exam = num(values.ex);
-  const final = isNaN(exam) ? null : average * 0.4 + exam * 0.6;
-  const result =
-    final === null ? "awaiting_exam" : final >= 10 ? "passed" : "failed";
-  return { values, average, final, result };
 }
 
 export const expenseStatus = (expense: any) =>
@@ -799,6 +802,9 @@ const tuitionChargesView: ListView = {
     due_period_from: ({ value }, values) =>
       (value.due_period ?? "") >= values[0],
     due_period_to: ({ value }, values) => (value.due_period ?? "") <= values[0],
+    // ISO dates, inclusive.
+    due_date_from: ({ value }, values) => (value.due_date ?? "") >= values[0],
+    due_date_to: ({ value }, values) => (value.due_date ?? "") <= values[0],
     course_id: ({ value }, values) => oneOf(value.course_id, values),
     class_id: ({ value }, values) => oneOf(value.class_id, values),
     status: ({ value }, values) => oneOf(value.status, values),
@@ -814,16 +820,11 @@ const tuitionChargesView: ListView = {
     status: ({ value }) => CHARGE_STATUS_RANK[value.status] ?? 9,
   },
   defaultSort: ["+due_date"],
-  tieBreak: ["+student_name"],
+  // Within a status (or a student), the oldest due date first.
+  tieBreak: ["+due_date", "+student_name"],
 };
 
 const MARK_RANK = "PFJA";
-
-const RESULT_RANK: Record<string, number> = {
-  awaiting_exam: 0,
-  passed: 1,
-  failed: 2,
-};
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
@@ -831,7 +832,12 @@ export function classStudents(context: ViewContext, classId: string) {
   return (context.data.records.students as any[])
     .filter((item) => item.turmas.includes(classId) && item.status !== "drop")
     .map((student) => {
-      const grade = gradeSummary(classId, student.id, context.ops);
+      const grade = gradeSummary(
+        findClass(context, classId),
+        student.id,
+        context.ops,
+        context.data.records.courses as any[],
+      );
       return {
         id: student.id,
         name: student.name,
@@ -843,10 +849,13 @@ export function classStudents(context: ViewContext, classId: string) {
           context.query.filters.date?.[0] || REFERENCE_DATE,
         ),
         attendance_rate: attendanceRate(student.id, context.ops, classId),
-        average_score: isNaN(grade.average) ? null : round(grade.average),
+        average_score: grade.average === null ? null : round(grade.average),
         final_score: grade.final === null ? null : round(grade.final),
+        exam_score: grade.detail.examUsed,
         result: grade.result,
-        _average: isNaN(grade.average) ? -1 : grade.average,
+        certificate_number:
+          context.ops.grades?.[classId + student.id]?.cert?.no ?? null,
+        _average: grade.average === null ? -1 : grade.average,
         _final: grade.final === null ? -1 : grade.final,
       };
     });
@@ -880,7 +889,7 @@ const classStudentsView: ListView = {
     },
     average_score: ({ value }) => value._average,
     final_score: ({ value }) => value._final,
-    result: ({ value }) => RESULT_RANK[value.result] ?? 9,
+    result: ({ value }) => STATUS_RANK[value.result] ?? 9,
   },
   defaultSort: ["+name"],
 };

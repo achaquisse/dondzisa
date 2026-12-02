@@ -43,6 +43,7 @@ import {
   EMPTY_CREDENTIALS,
   PROVIDER_OF,
   validateCredentials,
+  validateSenders,
   validateDeliveryRequest,
 } from "./receiptDelivery.ts";
 import type {
@@ -117,12 +118,12 @@ const AUDIT_MODULES: Record<string, string> = {
   "grade-entries": "Avaliações",
   "exam-grades": "Avaliações",
   "continuous-assessments": "Avaliações",
-  "paid-charges": "Propinas",
-  "charge-receipts": "Propinas",
-  "waived-charges": "Propinas",
-  "charge-discounts": "Propinas",
-  "payment-reversals": "Propinas",
-  "receipt-counters": "Propinas",
+  "paid-charges": "Mensalidades",
+  "charge-receipts": "Mensalidades",
+  "waived-charges": "Mensalidades",
+  "charge-discounts": "Mensalidades",
+  "payment-reversals": "Mensalidades",
+  "receipt-counters": "Mensalidades",
   "centre-settings": "Centros e acessos",
   expenses: "Despesas",
   "recurring-expenses": "Despesas",
@@ -1095,6 +1096,69 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         before,
         store.organisation.centres.find((item) => item.id === centre),
       );
+    // Direct delivery of a centre's receipts: senders and credentials.
+    if (name === "centres" && segments[3] === "receipt-delivery") {
+      if (!store.centres[id]) return notFound(flowId, url);
+      const settingsOf = () =>
+        (store.centres[id]["centre-settings"] ?? []).find(
+          (item) => item.id === "default",
+        );
+      const view = () => ({
+        email_from: String(settingsOf()?.receipt_email_from ?? ""),
+        whatsapp_from: String(settingsOf()?.receipt_whatsapp_from ?? ""),
+        credentials: credentials.get(id) ?? EMPTY_CREDENTIALS,
+      });
+      if (segments.length === 4) {
+        if (method === "GET") return respond(flowId, 200, view());
+        if (method !== "PUT") return notAllowed("GET, PUT");
+        const parsed = parseBody(request);
+        if (parsed.error !== undefined) return badRequest(flowId, parsed.error);
+        const valid = validateSenders(parsed.body);
+        if (valid.ok !== true)
+          return badRequest(flowId, (valid as { detail: string }).detail);
+        const { email_from, whatsapp_from } = valid.value;
+        const current = settingsOf() ?? { id: "default" };
+        write(id, "centre-settings", [
+          ...(store.centres[id]["centre-settings"] ?? []).filter(
+            (item) => item.id !== "default",
+          ),
+          {
+            ...current,
+            id: "default",
+            receipt_email_from: email_from,
+            receipt_whatsapp_from: whatsapp_from,
+            ...(email_from ? {} : { receipt_email_enabled: false }),
+            ...(whatsapp_from ? {} : { receipt_whatsapp_enabled: false }),
+          } as WireItem,
+        ]);
+        return respond(flowId, 200, view());
+      }
+      if (segments.length === 6 && segments[4] === "credentials") {
+        const provider = segments[5];
+        if (provider !== "resend" && provider !== "twilio")
+          return notFound(flowId, url);
+        const current = credentials.get(id) ?? EMPTY_CREDENTIALS;
+        if (method === "DELETE") {
+          const cleared = { configured: false, hint: "", updated_at: null };
+          credentials.set(id, { ...current, [provider]: cleared });
+          return respond(flowId, 200, cleared);
+        }
+        if (method !== "PUT") return notAllowed("PUT, DELETE");
+        const parsed = parseBody(request);
+        if (parsed.error !== undefined) return badRequest(flowId, parsed.error);
+        const valid = validateCredentials(provider, parsed.body);
+        if (valid.ok !== true)
+          return badRequest(flowId, (valid as { detail: string }).detail);
+        const status = {
+          configured: true,
+          hint: credentialHint(provider, valid.value),
+          updated_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+        };
+        credentials.set(id, { ...current, [provider]: status });
+        return respond(flowId, 200, status);
+      }
+      return notFound(flowId, url);
+    }
     if (name === "centres" && segments.length === 2) {
       if (method === "GET") {
         const items = adminCentreList();

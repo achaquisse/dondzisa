@@ -13,6 +13,10 @@ export type ReceiptDocument = {
     phone?: string;
     email?: string;
     taxId?: string;
+    /** Line printed at the foot of the receipt. */
+    footer?: string;
+    /** Logo as a PNG or JPEG data URL. */
+    logo?: string;
   };
   student: { name: string; code?: string; phone?: string; turma?: string };
   guardian?: { name?: string; phone?: string };
@@ -48,11 +52,42 @@ export async function receiptPdf(doc: ReceiptDocument): Promise<Blob> {
   pdf.setFillColor(...BRAND);
   pdf.rect(0, 0, width, 6, "F");
 
-  // Centre
+  // Centre (with its logo on the left, when it has one)
+  let left = margin;
+  let logoBottom = 0;
+  const logo = doc.centre.logo;
+  if (logo && /^data:image\/(png|jpeg);base64,/.test(logo)) {
+    try {
+      const props = pdf.getImageProperties(logo);
+      const maxW = 72,
+        maxH = 40;
+      const scale = Math.min(maxW / props.width, maxH / props.height);
+      const w = props.width * scale,
+        h = props.height * scale;
+      pdf.addImage(
+        logo,
+        logo.startsWith("data:image/png") ? "PNG" : "JPEG",
+        margin,
+        22,
+        w,
+        h,
+      );
+      left = margin + w + 10;
+      logoBottom = 22 + h;
+    } catch {
+      // An unreadable logo is left out.
+    }
+  }
   pdf.setTextColor(...INK);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(13);
-  pdf.text(pdfText(doc.centre.name), margin, 36);
+  // The name wraps before the receipt number on the right.
+  const nameLines: string[] = pdf.splitTextToSize(
+    pdfText(doc.centre.name),
+    right - 96 - left,
+  );
+  pdf.text(nameLines, left, 36, { lineHeightFactor: 1.1 });
+  const top = 49 + (nameLines.length - 1) * 14;
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(8);
   pdf.setTextColor(...MUTED);
@@ -61,9 +96,7 @@ export async function receiptPdf(doc: ReceiptDocument): Promise<Blob> {
     [doc.centre.phone, doc.centre.email].filter(Boolean).join(" · "),
     doc.centre.taxId ? "NUIT " + doc.centre.taxId : "",
   ].filter(Boolean);
-  centreLines.forEach((line, i) =>
-    pdf.text(pdfText(line), margin, 49 + i * 10),
-  );
+  centreLines.forEach((line, i) => pdf.text(pdfText(line), left, top + i * 10));
 
   // Receipt number
   pdf.setFont("helvetica", "bold");
@@ -74,7 +107,7 @@ export async function receiptPdf(doc: ReceiptDocument): Promise<Blob> {
   pdf.setFontSize(12);
   pdf.text("Nº " + pdfText(doc.number), right, 45, { align: "right" });
 
-  let y = 49 + centreLines.length * 10 + 14;
+  let y = Math.max(top + centreLines.length * 10, logoBottom + 10) + 14;
 
   // Amount box
   pdf.setFillColor(...PAID_BG);
@@ -141,6 +174,13 @@ export async function receiptPdf(doc: ReceiptDocument): Promise<Blob> {
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(7);
   pdf.setTextColor(...MUTED);
+  if (doc.centre.footer) {
+    const footer = pdf.splitTextToSize(
+      pdfText(doc.centre.footer),
+      width - 2 * margin,
+    );
+    pdf.text(footer, margin, height - 32 - (footer.length - 1) * 9);
+  }
   pdf.text(
     pdfText(
       "Documento gerado em " +

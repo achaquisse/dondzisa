@@ -8,8 +8,7 @@ Feature: Role-based access control
   Scenario: Teacher only sees academic menu entries
     Given I am signed in as "professor"
     Then the sidebar menu should contain exactly:
-      | Início      |
-      | Inscrições  |
+      | Estudantes  |
       | Presenças   |
       | Avaliações  |
       | Turmas      |
@@ -40,8 +39,7 @@ Feature: Role-based access control
   Scenario: Manager has access to every module
     Given I am signed in as "gestor"
     Then the sidebar menu should contain exactly:
-      | Início       |
-      | Inscrições   |
+      | Estudantes   |
       | Mensalidades |
       | Presenças    |
       | Avaliações   |

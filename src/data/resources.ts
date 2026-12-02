@@ -363,7 +363,7 @@ const centresCollection: Collection = {
   name: "centres",
   group: "records",
   scope: "organisation",
-  required: ["name", "enrolment_fee"],
+  required: ["name"],
   extract: (data) =>
     data.records.tenants.map(({ slug, ...tenant }: Record<string, any>) => ({
       ...centresMapper.toWire(tenant),
@@ -397,6 +397,15 @@ const centreSettingsMapper = createMapper({
   receiptWhatsapp: "receipt_whatsapp_enabled",
   receiptWhatsappFrom: "receipt_whatsapp_from",
   receiptRecipient: "receipt_recipient",
+  // What receipts show about the issuer (defaults: the centre's own data).
+  issuerName: "receipt_issuer_name",
+  issuerAddress: "receipt_issuer_address",
+  issuerCity: "receipt_issuer_city",
+  issuerPhone: "receipt_issuer_phone",
+  issuerEmail: "receipt_issuer_email",
+  issuerTaxId: "receipt_issuer_tax_id",
+  issuerFooter: "receipt_footer",
+  issuerLogo: "receipt_logo",
   // Tuition rules and fines (see tuition.ts).
   tuitionDueDay: "tuition_due_day",
   tuitionCutoffDay: "tuition_cutoff_day",
@@ -406,6 +415,7 @@ const centreSettingsMapper = createMapper({
   finesEnabled: "fines_enabled",
   finePercent: "fine_percent",
   fineAfterDays: "fine_after_days",
+  enrolmentFee: { wire: "enrolment_fee", ...money },
 });
 
 export const COLLECTIONS: readonly Collection[] = [
@@ -574,7 +584,11 @@ export const COLLECTIONS: readonly Collection[] = [
     },
   }),
   operationCollection("attendance-marks", "att", { field: "status" }),
-  operationCollection("grade-entries", "grades", { field: "scores" }),
+  // Grades of a student in a class ("scores", see data/assessment.ts) and the
+  // certificate issued once they passed.
+  operationCollection("grade-entries", "grades", {
+    spread: { scores: "scores", cert: "certificate" },
+  }),
   operationCollection("paid-charges", "paid", { field: "paid" }),
   operationCollection("charge-receipts", "payInfo", {
     spread: {
@@ -845,10 +859,11 @@ export const ROLE_SCOPES: Record<
   "payment-reversals": { read: ALL_ROLES, write: BILLING },
   "receipt-counters": { read: ALL_ROLES, write: BILLING },
   "centre-settings": { read: ALL_ROLES, write: ["gestor"] },
-  // Direct delivery of receipts (email / WhatsApp) and the provider
-  // credentials it uses, which only the Gestor principal manages.
+  // Direct delivery of receipts (email / WhatsApp). The provider
+  // credentials are set by platform administrators (/admin/centres/{id}/
+  // receipt-delivery); the Gestor principal only reads whether they exist.
   "receipt-deliveries": { read: [], write: BILLING },
-  "messaging-credentials": { read: ["gestor"], write: ["gestor"] },
+  "messaging-credentials": { read: ["gestor"], write: [] },
   "tuition-charges": { read: ALL_ROLES, write: [] },
   "class-students": { read: ALL_ROLES, write: [] },
   dashboard: { read: ALL_ROLES, write: [] },

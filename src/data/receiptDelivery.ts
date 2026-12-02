@@ -47,8 +47,14 @@ export const EMPTY_CREDENTIALS: CredentialsStatus = {
   twilio: { configured: false, hint: "", updated_at: null },
 };
 
+/** Documents sent through the same channels: receipts and certificates. */
+export const DELIVERY_KINDS = ["receipt", "certificate"] as const;
+export type DeliveryKind = (typeof DELIVERY_KINDS)[number];
+
 export type ReceiptDeliveryRequest = {
   channel: ReceiptChannel;
+  /** What is sent ("receipt" when absent). */
+  kind?: DeliveryKind;
   to: string;
   receipt_number: string;
   student_name: string;
@@ -117,6 +123,19 @@ export function whatsappRecipients(
   return [...new Set(pick.filter(Boolean))];
 }
 
+/** The message sent with a certificate. */
+export function certificateMessage(r: {
+  centreName: string;
+  studentName: string;
+  courseName: string;
+  certificateNumber: string;
+}): string {
+  return (
+    `${r.centreName}: certificado Nº ${r.certificateNumber} de ${r.studentName}` +
+    ` · ${r.courseName}. Parabéns pela conclusão!`
+  );
+}
+
 /** The message sent with a receipt. */
 export function receiptMessage(r: {
   centreName: string;
@@ -147,6 +166,12 @@ export function validateDeliveryRequest(
   if (!(RECEIPT_CHANNELS as readonly unknown[]).includes(b.channel))
     return { ok: false, detail: 'channel must be "email" or "whatsapp".' };
   const channel = b.channel as ReceiptChannel;
+  if (
+    b.kind !== undefined &&
+    !(DELIVERY_KINDS as readonly unknown[]).includes(b.kind)
+  )
+    return { ok: false, detail: 'kind must be "receipt" or "certificate".' };
+  const kind = (b.kind as DeliveryKind | undefined) ?? "receipt";
   const to =
     channel === "email"
       ? isEmail(b.to)
@@ -186,6 +211,7 @@ export function validateDeliveryRequest(
     ok: true,
     value: {
       channel,
+      kind,
       to,
       receipt_number: b.receipt_number as string,
       student_name: (b.student_name as string).trim(),
@@ -221,6 +247,29 @@ export function validateCredentials(
       detail: "account_sid must look like AC followed by 32 hex digits.",
     };
   return { ok: true, value: values };
+}
+
+/** The senders of a centre's receipts (set by platform administrators). */
+export type ReceiptSenders = { email_from: string; whatsapp_from: string };
+
+/** Checks a PUT /admin/centres/{id}/receipt-delivery body ("" removes). */
+export function validateSenders(body: unknown): Valid<ReceiptSenders> {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return { ok: false, detail: "The request body must be an object." };
+  const b = body as Record<string, unknown>;
+  const email = typeof b.email_from === "string" ? b.email_from.trim() : "";
+  const phone =
+    typeof b.whatsapp_from === "string" ? b.whatsapp_from.trim() : "";
+  if (b.email_from !== undefined && typeof b.email_from !== "string")
+    return { ok: false, detail: "email_from must be a string." };
+  if (b.whatsapp_from !== undefined && typeof b.whatsapp_from !== "string")
+    return { ok: false, detail: "whatsapp_from must be a string." };
+  if (email && !isEmail(email))
+    return { ok: false, detail: "email_from is not a valid email address." };
+  const number = phone ? whatsappNumber(phone) : "";
+  if (phone && !number)
+    return { ok: false, detail: "whatsapp_from is not a valid phone number." };
+  return { ok: true, value: { email_from: email, whatsapp_from: number } };
 }
 
 /** The part of a credential shown back once saved. */

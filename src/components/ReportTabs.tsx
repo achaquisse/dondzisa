@@ -1,6 +1,6 @@
 import { display } from "./render.ts";
 
-/** Tabs shared by Relatórios and its Propinas section (/payments). */
+/** Tabs shared by Relatórios and its Mensalidades section (/payments). */
 export function ReportTabs({ v }) {
   return (
     <div role="tablist" className="report-tabs">

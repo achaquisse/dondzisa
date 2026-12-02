@@ -5,15 +5,22 @@ import {
   dmyToIso,
   localTodayIso,
   INPUT_RULES as IR,
-  LIMITS,
   dateError,
   firstError,
   numberError,
   parseNumber,
   sanitizeGrade,
-  studentInfoError,
+  studentFormError,
   textError,
 } from "../data/inputRules.ts";
+import {
+  NATURALITY_GROUPS,
+  STUDENT_CONTACT_KEYS,
+  STUDENT_GUARDIAN_KEYS,
+  STUDENT_PERSONAL_KEYS,
+  studentAge,
+  studentField,
+} from "./studentFields.ts";
 import {
   academicHistoryRows,
   assessmentValues,
@@ -31,6 +38,17 @@ import {
   studentEnrolmentYears,
 } from "../data/enrolmentYears.ts";
 import * as studentProfile from "../data/studentProfile.ts";
+import {
+  STATUS_COLOURS,
+  STATUS_LABELS,
+  gradeLabel,
+  gradeResult,
+  planComponents,
+  planFormula,
+  planOf,
+  planSummary,
+  readScores,
+} from "../data/assessment.ts";
 import type { Logic } from "../logic.ts";
 
 /**
@@ -69,7 +87,9 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     phone: s.phone,
     email: s.email || "",
     addr: s.addr || "",
+    birthplace: s.birthplace || "",
     gName: s.gName || "",
+    gRel: s.gRel || "",
     gPhone: s.gPhone || "",
     ...((S.info || {})[s.id] || {}),
   };
@@ -101,8 +121,32 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     ["avaliacoes", "Avaliações"],
     ["documentos", "Documentos"],
   ].filter((t) => !isProf || t[0] !== "pagamentos");
+  // Pagamentos (pagas/total): the student's tuition already paid out of all
+  // tuition charged, annulled charges left out. Shown once the profile's
+  // charges are loaded.
+  const tuition = (profile.charges || []).filter(
+    (charge) =>
+      S.paid[charge.id] ||
+      (!S.cancelled[charge.id] && charge.status !== "cancel"),
+  );
+  const paidCount = tuition.filter(
+    (charge) => S.paid[charge.id] || charge.status === "paid",
+  ).length;
+  const payTabLabel = profile.charges
+    ? "Pagamentos (" + paidCount + "/" + tuition.length + ")"
+    : "Pagamentos";
   const pTabs = tabDef.map(([id, label]) => ({
-    label,
+    label: id === "pagamentos" ? payTabLabel : label,
+    title:
+      id === "pagamentos" && profile.charges
+        ? paidCount +
+          " de " +
+          tuition.length +
+          (tuition.length === 1 ? " mensalidade paga" : " mensalidades pagas") +
+          " · " +
+          (tuition.length - paidCount) +
+          " por pagar"
+        : undefined,
     onClick: () => this.setState({ tab: id }),
     fg: S.tab === id ? "#B50F35" : "#6E6668",
     bd: S.tab === id ? "#D9123F" : "transparent",
@@ -111,6 +155,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     ["Género", inf.g],
     ["Nº do BI", inf.bi],
     ["Data de nascimento", inf.birth],
+    ...(inf.birthplace ? [["Naturalidade", inf.birthplace]] : []),
     ["Telefone", inf.phone],
     ["Email", inf.email || "—"],
     ["Endereço", inf.addr || "—"],
@@ -119,7 +164,9 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
           [
             "Encarregado",
             inf.gName
-              ? inf.gName + (inf.gPhone ? " · " + inf.gPhone : "")
+              ? inf.gName +
+                (inf.gRel ? " (" + inf.gRel + ")" : "") +
+                (inf.gPhone ? " · " + inf.gPhone : "")
               : "Não indicado",
           ],
         ]
@@ -169,6 +216,32 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         tdate: e.tdate,
         canAct: on && !isProf,
         canRestore: !isProf,
+        // "Mais acções" of an active enrolment.
+        menu:
+          on && !isProf
+            ? [
+                {
+                  id: "transfer-" + e.id,
+                  label: "Transferir turma",
+                  icon: "swap_horiz",
+                  onClick: () => openAct("transfer", { tid: e.id }),
+                },
+                {
+                  id: "drop-" + e.id,
+                  label: "Registar desistência",
+                  icon: "directions_walk",
+                  onClick: () => openAct("drop", { tid: e.id }),
+                },
+                {
+                  id: "cancel-enrolment-" + e.id,
+                  label: "Anular inscrição",
+                  icon: "block",
+                  danger: true,
+                  divider: true,
+                  onClick: () => openAct("cancelEnr", { tid: e.id }),
+                },
+              ]
+            : [],
         onTransfer: () => openAct("transfer", { tid: e.id }),
         onDrop: () => openAct("drop", { tid: e.id }),
         onCancel: () => openAct("cancelEnr", { tid: e.id }),
@@ -318,6 +391,18 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         stBg: chip[1],
         stFg: chip[2],
         canPay: !isProf && (status === "late" || status === "pending"),
+        // Selected for a combined payment (several tuitions, one receipt).
+        sel:
+          S.paySel?.sid === s.id &&
+          !!S.paySel.keys?.[charge.id] &&
+          (status === "late" || status === "pending"),
+        onSelect: () =>
+          this.setState((st) => {
+            const keys = st.paySel?.sid === s.id ? { ...st.paySel.keys } : {};
+            if (keys[charge.id]) delete keys[charge.id];
+            else keys[charge.id] = true;
+            return { paySel: { sid: s.id, keys } };
+          }),
         isPaid: status === "paid" && !!receipt,
         note: S.cancelled[charge.id] || S.unpaid?.[charge.id] || "",
         hasNote: !!(S.cancelled[charge.id] || S.unpaid?.[charge.id]),
@@ -346,6 +431,118 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
       };
     },
   );
+  // Combined payment of the selected tuitions: one receipt for all of them.
+  const payable = pCharges.filter((c) => c.canPay);
+  const selected = payable.filter((c) => c.sel);
+  const selTotal = selected.reduce(
+    (sum, c) =>
+      sum + c.gross - (appliedDiscount(c.gross, S.disc?.[c.k]) || 0) + c.fine,
+    0,
+  );
+  const multiOpen = S.payMulti?.sid === s.id && selected.length > 0;
+  const confirmMulti = () => {
+    if (isProf || !selected.length) return;
+    const me = this.aData().users.find((u) => u.id === S.meU);
+    const no = "2026/" + (S.rc ?? 1);
+    const date = "01 Out 2026";
+    const by = me?.name || "—";
+    const lines = selected.flatMap((c) => {
+      const disc = appliedDiscount(c.gross, S.disc?.[c.k]) || 0;
+      return [
+        { label: c.item, gross: c.gross, disc, tuition: true },
+        ...(c.fine
+          ? [{ label: "Multa · " + c.item, gross: c.fine, disc: 0 }]
+          : []),
+      ];
+    });
+    const keys = selected.map((c) => c.k);
+    this.setState(
+      (st) => ({
+        paid: {
+          ...st.paid,
+          ...Object.fromEntries(keys.map((k) => [k, true])),
+        },
+        unpaid: Object.fromEntries(
+          Object.entries(st.unpaid || {}).filter(([k]) => !keys.includes(k)),
+        ),
+        payInfo: {
+          ...st.payInfo,
+          ...Object.fromEntries(
+            selected.map((c) => [
+              c.k,
+              {
+                ref: "—",
+                date,
+                no,
+                by,
+                gross: c.gross,
+                ...(c.fine ? { fine: c.fine } : {}),
+              },
+            ]),
+          ),
+        },
+        rc: (st.rc ?? 1) + 1,
+        paySel: null,
+        payMulti: null,
+        enrolReceipt: {
+          combined: true,
+          sid: s.id,
+          keys,
+          no,
+          date,
+          by,
+          total: selTotal,
+          lines,
+          turma: [...new Set(selected.map((c) => c.turma))].join(", "),
+        },
+      }),
+      () => {
+        this.persistChanges();
+        this.autoDeliverReceipt();
+      },
+    );
+    this.say(
+      selected.length +
+        " mensalidades pagas · " +
+        fmt(selTotal) +
+        " · Recibo Nº " +
+        no,
+    );
+  };
+  const pMulti = {
+    canSelect: !isProf && payable.length > 1,
+    n: selected.length,
+    any: selected.length > 0,
+    allOn: payable.length > 0 && selected.length === payable.length,
+    totalL: fmt(selTotal),
+    label:
+      selected.length === 1
+        ? "1 mensalidade seleccionada"
+        : selected.length + " mensalidades seleccionadas",
+    toggleAll: () =>
+      this.setState({
+        paySel:
+          selected.length === payable.length
+            ? null
+            : {
+                sid: s.id,
+                keys: Object.fromEntries(payable.map((c) => [c.k, true])),
+              },
+      }),
+    clear: () => this.setState({ paySel: null }),
+    open: () => selected.length && this.setState({ payMulti: { sid: s.id } }),
+    close: () => this.setState({ payMulti: null }),
+    isOpen: multiOpen,
+    name: s.name,
+    items: selected.map((c) => ({
+      k: c.k,
+      item: c.item,
+      sub: c.turma + " · vence " + c.due,
+      amtL: c.amtL,
+      fineL: c.fineL,
+    })),
+    confirm: confirmMulti,
+  };
   const profileReceipt =
     S.profileReceipt ||
     (S.screen === "students" && S.rcCh && S.payInfo?.[S.rcCh]
@@ -426,6 +623,8 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
   }));
   const blankAcademic = {
     id: "",
+    course_id: "",
+    certificate: null,
     t: BLANK_TURMA,
     st: "",
     period: "",
@@ -510,77 +709,79 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         exEdit: null,
       }),
   }));
-  const cf = (number) => number.toFixed(1).replace(".", ",");
-  const evKey = s.id + avI.id;
-  const evDefS = avI.continuous_assessment || {};
-  const evCur = (S.evals || {})[evKey] || evDefS;
-  const numv = (value) => parseFloat(String(value).replace(",", "."));
-  const setEv = (key, values) => {
-    if (!avI.id) return;
-    this.setState((st) => ({
-      evals: { ...(st.evals || {}), [evKey]: { ...evCur, [key]: values } },
-    }));
-  };
-  const avCats = [
-    ["teste", "Testes escritos", "quiz", 2, "Teste", "t1"],
-    ["oral", "Testes orais", "record_voice_over", 2, "Oral", "t2"],
-    ["tpc", "Trabalhos de casa", "assignment", 3, "TPC", "tr"],
-  ].map(([key, label, icon, max, one, scoreKey]) => {
-    const arr = assessmentValues(evCur, String(key), avI.scores?.[scoreKey]);
-    const values = arr.map(numv).filter((value) => Number.isFinite(value));
-    const avg = values.length
-      ? values.reduce((a, b) => a + b, 0) / values.length
-      : null;
-    return {
-      k: key,
-      label,
-      icon,
-      avgN: avg,
-      count: arr.length + " de " + max,
-      avg: avg === null ? "—" : cf(avg),
-      canAdd: !!avI.id && arr.length < Number(max),
-      onAdd: () => setEv(key, [...arr, ""]),
-      items: arr.map((value, index) => ({
-        name: one + " " + (index + 1),
-        date: "",
-        v: String(value),
-        canRemove: arr.length > 0,
-        onChange: (event) => {
-          const changed = [...arr];
-          changed[index] = sanitizeGrade(event.target.value);
-          setEv(key, changed);
-        },
-        onRemove: () =>
-          setEv(
-            key,
-            arr.filter((_, i) => i !== index),
-          ),
+  // Grades of the selected class, read with its course's assessment plan
+  // (see data/assessment.ts). They are entered and corrected in the class
+  // page (Turmas → turma → Avaliações).
+  const avCourse = this.course(
+    avI.course_id || this.turma(avI.id).course || "",
+  );
+  const avPlan = planOf(avCourse);
+  const avScores = readScores(
+    (S.grades || {})[avI.id + s.id] ?? avI.scores,
+    (S.exam || {})[s.id + avI.id] ?? avI.exam_grade,
+  );
+  const avResult = gradeResult(avPlan, avScores);
+  const avCert = (S.grades || {})[avI.id + s.id]?.cert || avI.certificate;
+  const avLive = this.D.turmas.some((t) => t.id === avI.id);
+  const [avBg, avFg] = STATUS_COLOURS[avResult.status];
+  const avSummary = {
+    hasGrades: Object.keys(avScores).length > 0,
+    status: {
+      label: STATUS_LABELS[avResult.status],
+      bg: avBg,
+      fg: avFg,
+    },
+    freq: gradeLabel(avResult.frequency),
+    exam: gradeLabel(avResult.examUsed),
+    final: gradeLabel(avResult.final),
+    plan: planSummary(avPlan),
+    formula: planFormula(avPlan),
+    missing: avResult.missing.join(", "),
+    groups: [
+      ...avResult.types.map((type) => ({
+        label: type.name,
+        average: gradeLabel(type.average),
+        items: planComponents(avPlan)
+          .filter((c) => c.typeId === type.id)
+          .map((c) => ({
+            label: c.short,
+            value:
+              avScores[c.key] === undefined ? "—" : gradeLabel(avScores[c.key]),
+          })),
       })),
-    };
-  });
-  const localAssessments = (S.evals || {})[evKey];
-  const averages = avCats.map((category) => category.avgN);
-  const freq = localAssessments
-    ? averages.every((value) => value !== null)
-      ? averages.reduce((a, b) => a + b, 0) / averages.length
-      : null
-    : avI.average;
-  const exKey = s.id + avI.id;
-  const scores: studentProfile.AcademicScores = avI.scores;
-  const storedExam = (S.exam || {})[exKey] ?? scores?.ex ?? avI.exam_grade;
-  const parsedExam =
-    storedExam === null || storedExam === undefined || storedExam === ""
-      ? NaN
-      : numv(storedExam);
-  const exVal = Number.isFinite(parsedExam) ? parsedExam : null;
-  const exDone = exVal !== null && S.exEdit !== exKey;
-  const fin =
-    localAssessments || (S.exam || {})[exKey] !== undefined
-      ? freq !== null && exVal !== null
-        ? freq * 0.4 + exVal * 0.6
-        : null
-      : avI.final_average;
-  const cert: Record<string, any> = {};
+      ...(avPlan.exam
+        ? [
+            {
+              label: "Exame",
+              average: "",
+              items: [
+                {
+                  label: "Exame final",
+                  value: gradeLabel(avResult.exam),
+                },
+                ...(avResult.exam !== null && avResult.exam < 10 && avPlan.resit
+                  ? [
+                      {
+                        label: "Recorrência",
+                        value: gradeLabel(avResult.resit),
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          ]
+        : []),
+    ],
+    cert: avCert?.no
+      ? "Certificado Nº " + avCert.no
+      : avResult.certifiable
+        ? "Certificado disponível para emitir"
+        : "",
+    canOpenClass: avLive,
+    openGrades: () =>
+      this.openClass(avI.id, "avaliacoes", { cwStu: s.id, cwStuTab: "notas" }),
+    openCert: () => this.openClass(avI.id, "certificados", { certFor: s.id }),
+  };
   const docsCur = (S.docsL || {})[s.id] || [];
   const pDocs = docsCur.map((d) => {
     const image = profile.documentImages?.[d.id];
@@ -615,12 +816,12 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
   const actCfg = {
     transfer: [
       "Transferir de turma",
-      "As propinas seguintes passam a ser cobradas na nova turma.",
+      "As mensalidades seguintes passam a ser cobradas na nova turma.",
       "Transferir",
     ],
     drop: [
       "Registar desistência",
-      "A inscrição fica como desistente. Propinas já vencidas continuam em dívida.",
+      "A inscrição fica como desistente. Mensalidades já vencidas continuam em dívida.",
       "Registar desistência",
     ],
     cancelEnr: [
@@ -631,7 +832,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     cancelPay: ["Anular pagamento", "", "Anular pagamento"],
     waive: [
       "Anular cobrança",
-      "O valor deixa de ser cobrado ao estudante e sai das propinas em dívida. O motivo fica registado no histórico.",
+      "O valor deixa de ser cobrado ao estudante e sai das mensalidades em dívida. O motivo fica registado no histórico.",
       "Anular cobrança",
     ],
     removeDoc: ["Remover documento", "", "Remover documento"],
@@ -697,10 +898,12 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
             (t) =>
               t.course === fromT.course &&
               t.id !== fromT.id &&
+              !S.cancelledT?.[t.id] &&
               !actEnr.some((e) => e.id === t.id && e.st === "active"),
           )
           .map((t) => {
             const on = S.actTo === t.id;
+            const block = actStu ? this.classEnrolmentBlock(actStu, t) : "";
             return {
               name: t.name + " · " + t.time.slice(0, 5),
               sub:
@@ -708,11 +911,17 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
                 " · " +
                 t.prof +
                 " · " +
-                (t.cap - t.n > 0 ? t.cap - t.n + " vagas" : "turma cheia"),
+                (block
+                  ? "sem matrícula válida para o ano da turma"
+                  : t.cap - t.n > 0
+                    ? t.cap - t.n + " vagas"
+                    : "turma cheia"),
               bd: on ? "#1F1A1C" : "#EAE4E5",
               rad: on ? "#1F1A1C" : "#D6CCCF",
               dot: on ? "#1F1A1C" : "transparent",
-              onClick: () => this.setState({ actTo: t.id }),
+              blocked: !!block,
+              onClick: () =>
+                block ? this.say(block) : this.setState({ actTo: t.id }),
             };
           })
       : [];
@@ -724,10 +933,10 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     yearCheck && yearCheck.classes.length
       ? "A inscrição em " +
         yearCheck.classes.map((e) => this.turma(e.id).name).join(", ") +
-        " também é anulada e as propinas por pagar deixam de ser cobradas."
+        " também é anulada e as mensalidades por pagar deixam de ser cobradas."
       : {
           cancelEnr:
-            "As propinas não pagas desta inscrição serão anuladas. A acção fica registada no histórico.",
+            "As mensalidades não pagas desta inscrição serão anuladas. A acção fica registada no histórico.",
           cancelPay: "O recibo é invalidado e o valor volta a ficar em dívida.",
           removeDoc: "O ficheiro é removido do processo do estudante.",
         }[A.type] || "";
@@ -760,6 +969,11 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         return;
       }
       const to = this.turma(S.actTo);
+      const block = actStu ? this.classEnrolmentBlock(actStu, to) : "";
+      if (block) {
+        this.say(block);
+        return;
+      }
       this.setState({
         act: null,
         enr: setE(
@@ -850,42 +1064,19 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     }
   };
   const EI = S.ei || {};
-  const eiMinor = isMinor(EI.birth);
-  const eiFields = [
-    ["name", "Nome completo", "", LIMITS.studentName, "text"],
-    ["birth", "Data de nascimento", "dd/mm/aaaa", 10, "text"],
-    ["bi", "Nº do BI", "", LIMITS.identityDocument, "text"],
-    ["phone", "Telefone", "84 000 0000", LIMITS.studentPhone, "tel"],
-    ["email", "Email", "nome@email.com", LIMITS.studentEmail, "email"],
-    ["addr", "Endereço", "Bairro, rua, nº", LIMITS.studentAddress, "text"],
-    [
-      "gName",
-      "Encarregado de educação",
-      "Nome completo",
-      LIMITS.userName,
-      "text",
-    ],
-    [
-      "gPhone",
-      "Telefone do encarregado",
-      "84 000 0000",
-      LIMITS.studentPhone,
-      "tel",
-    ],
-  ]
-    // The guardian is asked only while the date of birth shows a minor.
-    .filter(([k]) => (k !== "gName" && k !== "gPhone") || eiMinor)
-    .map(([k, label, ph, max, type]) => ({
-      label: k === "gName" || k === "gPhone" ? label + " *" : label,
-      ph,
-      max,
-      type,
-      value: EI[k] == null ? "" : EI[k],
-      onChange: (e) => {
-        const v = e.target.value;
-        this.setState((st) => ({ ei: { ...st.ei, [k]: v } }));
-      },
-    }));
+  const eiField = (key) =>
+    studentField(key, EI[key], (e) => {
+      const v = e.target.value;
+      this.setState((st) => ({ ei: { ...st.ei, [key]: v } }));
+    });
+  const eiAge = studentAge(EI.birth);
+  const eiMinor = eiAge.minor;
+  const eiPersonal = {};
+  STUDENT_PERSONAL_KEYS.forEach((key) => {
+    eiPersonal[key] = eiField(key);
+  });
+  const eiContact = STUDENT_CONTACT_KEYS.map(eiField);
+  const eiGuard = STUDENT_GUARDIAN_KEYS.map(eiField);
   const DM = S.dm || {};
   const flashP = () => {
     clearTimeout(this._pf);
@@ -987,12 +1178,38 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         },
       };
     });
+  const currentYear = yearOpts.years[0];
+  const enrolCurrent =
+    !isProf && missingYears.includes(currentYear) && renewYear !== currentYear;
+  const enrolCurrentLabel = "Matricular em " + currentYear;
   const renewLabel = renewYear
     ? sYears.some((y) => y < renewYear)
       ? "Renovar matrícula " + renewYear
       : "Matricular em " + renewYear
     : "";
-  const openEditInfo = () => this.setState({ editOpen: true, ei: { ...inf } });
+  const openEditInfo = () => {
+    const parts = String(inf.name || "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    this.setState({
+      editOpen: true,
+      ei: {
+        first: (parts.length > 1 ? parts.slice(0, -1) : parts).join(" "),
+        last: parts.length > 1 ? parts[parts.length - 1] : "",
+        gender: inf.g || "",
+        birth: dmyToIso(inf.birth),
+        bi: inf.bi || "",
+        birthplace: inf.birthplace || "",
+        phone: inf.phone || "",
+        email: inf.email || "",
+        address: inf.addr || "",
+        gName: inf.gName || "",
+        gRel: inf.gRel || "",
+        gPhone: inf.gPhone || "",
+      },
+    });
+  };
   // The profile's "Acções" menu.
   const pActions = isProf
     ? []
@@ -1001,8 +1218,20 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
           id: "enroll",
           label: "Nova inscrição",
           icon: "school",
-          onClick: () => this.setState({ enrollOpen: true, enrollSel: "" }),
+          // The enrolment wizard, with the student fixed and no fee.
+          onClick: () => this.openEnrolment({ sid: s.id, classOnly: true }),
         },
+        ...(enrolCurrent
+          ? [
+              {
+                id: "enrol-current",
+                label: enrolCurrentLabel,
+                icon: "event_available",
+                onClick: () =>
+                  this.openEnrolment({ sid: s.id, year: currentYear }),
+              },
+            ]
+          : []),
         ...(renewYear
           ? [
               {
@@ -1055,7 +1284,6 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     prEnrols,
     prDots,
     prOpts,
-    avCats,
     prTitle: prSelId
       ? prI.t.name + " · " + sessions.length + " aulas registadas"
       : "Sem presenças registadas",
@@ -1064,47 +1292,9 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     prEditSub: prDot != null ? prI.t.prof : "",
     pEnrolCount,
     avEnrols,
-    cert,
     avHasEnrollment: avList.length > 0,
-    avHasGrades:
-      avCats.some((category) => category.items.length) || exVal !== null,
-    avExamDate: avI.examDate,
-    avExamDone: exDone,
-    avExamTodo: !exDone,
-    avExamVal: exVal != null ? cf(exVal) : "",
-    saveExam: () => {
-      const v = parseNumber(S.examIn);
-      if (numberError("Nota", S.examIn, IR.examGrade)) {
-        this.say("Indique uma nota entre 0 e 20");
-        return;
-      }
-      this.setState((st) => ({
-        exam: { ...(st.exam || {}), [exKey]: v },
-        examIn: "",
-        exEdit: null,
-      }));
-      this.say("Nota do exame registada");
-    },
-    avEditExam: () => this.setState({ exEdit: exKey, examIn: cf(exVal) }),
-    avFreq: freq === null ? "—" : cf(freq) + " valores",
-    avFinal: fin != null ? cf(fin) : "—",
-    avRes:
-      fin === null ? "Sem resultado" : fin >= 10 ? "Aprovado" : "Reprovado",
-    avResBg: fin >= 10 ? "#E6F4EC" : "#FDECEF",
-    avResFg: fin >= 10 ? "#1E6B43" : "#B50F35",
-    avFailed: fin !== null && fin < 10,
-    avNoExam: !exDone,
-    avCertSub:
-      fin != null
-        ? p.name.split(" ")[0] +
-          " concluiu " +
-          avI.t.name +
-          " com " +
-          cf(fin) +
-          " valores."
-        : "",
-    downloadCert: () =>
-      this.say("Certificado " + cert.no + " descarregado em PDF"),
+    avHasGrades: avSummary.hasGrades,
+    avSummary,
     actTitle: actCfg[0],
     actSub:
       A.type === "cancelYear"
@@ -1158,30 +1348,38 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         ? "Fotografia do estudante"
         : "Sem fotografia — o perfil mostra as iniciais",
     openEditInfo,
-    eiFields,
+    eiPersonal,
+    eiContact,
+    eiAddr: eiField("address"),
+    eiGuard,
     eiMinor,
-    eiGender: EI.g || inf.g,
+    eiAgeHas: eiAge.has,
+    eiAgeL: eiAge.label,
+    eiAgeFg: eiAge.fg,
+    eiGuardNote: eiAge.guardNote,
+    natGroups: NATURALITY_GROUPS,
+    eiMaxBirth: TODAY_ISO,
     saveInfo: () => {
-      if (!String(EI.name || "").trim()) {
-        this.say("O nome é obrigatório");
-        return;
-      }
-      const infoError = studentInfoError(EI, TODAY_ISO);
+      const infoError = studentFormError(EI, TODAY_ISO);
       if (infoError) {
         this.say(infoError);
         return;
       }
       if (isProf) return;
+      const birthIso = String(EI.birth || "");
+      const dmy = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthIso);
       Object.assign(s, {
-        name: EI.name.trim(),
-        g: EI.g === "Feminino" ? "F" : EI.g === "Masculino" ? "M" : "",
-        birth: EI.birth || "",
-        bi: EI.bi || "",
-        phone: EI.phone || "",
-        email: EI.email || "",
-        addr: EI.addr || "",
-        // Adults have no guardian: earlier values are cleared.
+        name: `${EI.first.trim()} ${EI.last.trim()}`,
+        g:
+          EI.gender === "Feminino" ? "F" : EI.gender === "Masculino" ? "M" : "",
+        birth: dmy ? `${dmy[3]}/${dmy[2]}/${dmy[1]}` : birthIso,
+        bi: (EI.bi || "").trim(),
+        birthplace: EI.birthplace || "",
+        phone: (EI.phone || "").trim(),
+        email: (EI.email || "").trim(),
+        addr: (EI.address || "").trim(),
         gName: eiMinor ? (EI.gName || "").trim() : "",
+        gRel: eiMinor ? (EI.gRel || "").trim() : "",
         gPhone: eiMinor ? (EI.gPhone || "").trim() : "",
       });
       this.setState({ editOpen: false });
@@ -1247,6 +1445,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
       );
       this.say("Documento enviado para gravação");
     },
+    pMulti,
     payFirst: () => {
       const c = pCharges.find((x) => x.canPay);
       if (c) c.onPay();

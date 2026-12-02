@@ -330,13 +330,14 @@ const screenCollections: Record<string, readonly string[]> = {
     "payment-reversals",
     "receipt-counters",
   ],
-  courses: ["students", "rooms", "class-cancellations"],
-  attendance: ["students", "attendance-marks", "class-cancellations"],
-  grades: [
+  // Turmas: classes with their students, attendance, grades and certificates.
+  courses: [
     "students",
+    "rooms",
+    "class-cancellations",
+    "attendance-marks",
     "grade-entries",
     "exam-grades",
-    "continuous-assessments",
   ],
   payments: [
     "students",
@@ -361,8 +362,10 @@ export function collectionsForScreen(screen: string): readonly string[] {
     "classes",
     "users",
     "roles",
-    // The enrolment wizard, open from any screen, reads the centre settings.
+    // The enrolment wizard, open from any screen, reads the centre settings
+    // and does not offer cancelled classes.
     "centre-settings",
+    "class-cancellations",
     ...(screenCollections[screen] ?? screenCollections.dash),
   ];
 }

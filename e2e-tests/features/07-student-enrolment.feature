@@ -141,10 +141,27 @@ Feature: New student enrolment wizard
   @TC-ENR-023
   Scenario: The enrolment is renewed from the student profile
     Given today is "2026-11-16"
-    And I am on the "Inscrições" screen
+    And I am on the "Estudantes" screen
     When I open the student "Abel Nhantumbo"
     And I renew the enrolment from the student profile
     Then I should see the text "Matrícula 2027 · Abel Nhantumbo"
     When I continue to the next wizard step
     And I confirm the enrolment
     Then I should see the notification "Matrícula 2027 de Abel Nhantumbo registada"
+
+  @TC-ENR-030
+  Scenario: A student is enrolled in another class from the profile and pays two monthly fees ahead
+    # Same wizard as the enrolment, without the enrolment fee: class, fees to pay, receipt.
+    Given today is "2026-11-16"
+    And I am on the "Estudantes" screen
+    When I open the student "Abel Nhantumbo"
+    And I start a new class enrolment from the student profile
+    Then I should see the text "Nova inscrição · Abel Nhantumbo"
+    When I pick the class option "t5"
+    And I continue to the next wizard step
+    And I click the button "Todas"
+    Then the wizard total to pay today should be "2600 MTn"
+    When I confirm the class enrolment
+    Then I should see the notification "Inscrito em Informática 1º Nível · 2600 MTn pagos"
+    And I should see the receipt with the PDF and WhatsApp sharing options
+    And I should see the text "Inscrição em Informática 1º Nível · 2 mensalidades"

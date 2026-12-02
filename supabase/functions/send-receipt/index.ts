@@ -1,4 +1,5 @@
-// Sends a payment receipt PDF by email (Resend) or WhatsApp (Twilio).
+// Sends a payment receipt or a course certificate PDF by email (Resend) or
+// WhatsApp (Twilio).
 //
 // Called by the app (src/data/supabase/server.ts → POST /receipt-deliveries)
 // with the signed-in user's JWT. The user must hold a billing role in the
@@ -68,6 +69,7 @@ async function sendEmail(
   from: string,
   secret: Record<string, string>,
 ): Promise<string> {
+  const certificate = req.kind === "certificate";
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -77,11 +79,11 @@ async function sendEmail(
     body: JSON.stringify({
       from: `${req.centre_name.replace(/[<>"]/g, "")} <${from}>`,
       to: [req.to],
-      subject: `Recibo Nº ${req.receipt_number} · ${req.centre_name}`,
+      subject: `${certificate ? "Certificado" : "Recibo"} Nº ${req.receipt_number} · ${req.centre_name}`,
       text: req.message,
       html:
         `<p>${escapeHtml(req.message)}</p>` +
-        `<p style="color:#6E6668;font-size:12px">O recibo segue em anexo (PDF).</p>`,
+        `<p style="color:#6E6668;font-size:12px">O ${certificate ? "certificado" : "recibo"} segue em anexo (PDF).</p>`,
       attachments: [{ filename: req.file_name, content: req.pdf_base64 }],
     }),
   });
@@ -205,7 +207,8 @@ Deno.serve(async (request) => {
       id = await sendEmail(req, settings.data!.receipt_email_from, secret.data);
     } else {
       // Twilio fetches the attachment from a URL: a short-lived signed link.
-      const object = `${centre}/${req.receipt_number.replace("/", "-")}-${Date.now()}.pdf`;
+      const prefix = req.kind === "certificate" ? "certificado-" : "";
+      const object = `${centre}/${prefix}${req.receipt_number.replace("/", "-")}-${Date.now()}.pdf`;
       const bucket = admin.storage.from("receipts");
       const upload = await bucket.upload(object, fromBase64(req.pdf_base64), {
         contentType: "application/pdf",

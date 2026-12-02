@@ -6,7 +6,8 @@ import {
   textError,
 } from "../data/inputRules.ts";
 import type { Logic } from "../logic.ts";
-import { testsOf } from "./courseTests.ts";
+import { planComponents, planOf, planSummary } from "../data/assessment.ts";
+import { classWorkspaceView } from "./classWorkspace.ts";
 
 /**
  * Courses screen (catalogue, course detail, classes) and the class dialogs
@@ -25,11 +26,18 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     myT,
     openCatalog,
     openTests,
+    perms,
   } = ctx;
 
+  // Teachers see the courses they teach, with their own classes only.
+  const visibleT = isProf ? myT : D.turmas;
+  const visibleCourses = isProf
+    ? D.courses.filter((c) => visibleT.some((t) => t.course === c.id))
+    : D.courses;
+
   // courses
-  const courseCards = D.courses.map((c) => {
-    const ts = D.turmas.filter((t) => t.course === c.id);
+  const courseCards = visibleCourses.map((c) => {
+    const ts = visibleT.filter((t) => t.course === c.id);
     return {
       onClick: () => {
         this.setState({ courseSel: c.id, cdTab: "turmas", cdTurma: "all" });
@@ -178,9 +186,19 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
       (item) => tById.get(item.id),
     ),
     turHd = turHdF("tur");
+  const openPage = (t) =>
+    this.setState({
+      tDetail: t.id,
+      cwTab: "alunos",
+      cwComp: "",
+      cwStu: null,
+      certFor: null,
+      attDate: null,
+      attRep: null,
+    });
   const turmaRowsNew = turP.rows.map((t) => ({
     ...tRow(t),
-    onOpen: () => this.setState({ tDetail: t.id }),
+    onOpen: () => openPage(t),
   }));
   const tdT = S.tDetail && allT.find((t) => t.id === S.tDetail);
   const tdStu = tdT ? D.students.filter((x) => x.turmas.includes(tdT.id)) : [];
@@ -212,6 +230,36 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
       }
     : {};
   const tdLive = !!tdT && D.turmas.includes(tdT) && tSt(tdT) !== "cancel";
+  const tdRoster = !!tdT && S.tdRoster === tdT.id;
+  const tdRosterRows = tdRoster
+    ? [...tdStu]
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), "pt"))
+        .map((x) => {
+          const a = this.av(x.name),
+            ch = this.chip(x.status);
+          return {
+            name: x.name,
+            code: x.code || "",
+            phone: x.phone || "—",
+            centre: this.props.centre,
+            studentId: x.id,
+            ini: this.ini(x.name),
+            avBg: a[0],
+            avFg: a[1],
+            chip: ch[0],
+            chBg: ch[1],
+            chFg: ch[2],
+            onClick: () =>
+              this.setState({
+                tDetail: null,
+                tdRoster: null,
+                sel: x.id,
+                tab: "resumo",
+                sheet: "student",
+              }),
+          };
+        })
+    : [];
   const turmaRows = myT.map((t) => {
     const r = t.n / t.cap;
     return {
@@ -228,8 +276,11 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     };
   });
 
-  const cdC = S.courseSel && this.course(S.courseSel);
-  const cdT = cdC ? D.turmas.filter((t) => t.course === cdC.id) : [],
+  const cdC =
+    S.courseSel &&
+    visibleCourses.some((c) => c.id === S.courseSel) &&
+    this.course(S.courseSel);
+  const cdT = cdC ? visibleT.filter((t) => t.course === cdC.id) : [],
     cdTAll = cdC ? allT.filter((t) => t.course === cdC.id).sort(tSort) : [],
     cdTIds = cdT.map((t) => t.id);
   const cdS = D.students.filter((x) =>
@@ -237,27 +288,31 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
   );
   const cdTab = S.cdTab || "turmas",
     cdTurma = S.cdTurma || "all";
-  const TTYPES = [
-    "Teste escrito",
-    "Teste oral",
-    "Mini-teste",
-    "Trabalho",
-    "Trabalho prático",
-    "Simulado de exame",
-    "Exame final",
-  ];
-  const cdTests = cdC ? testsOf(cdC) : [],
-    cdTestN = cdTests.reduce((a, t) => a + t.qty, 0);
-  const cdTestRows = cdTests.map((t) => ({
-    type: t.type,
-    qty: t.qty + (t.qty === 1 ? " teste" : " testes"),
-    peso: t.peso + "%",
-    pct: t.peso + "%",
-    each:
-      t.qty > 1
-        ? Math.round((t.peso / t.qty) * 10) / 10 + "% cada"
-        : "Avaliação única",
-  }));
+  const cdPlan = cdC ? planOf(cdC) : null;
+  const cdComponents = cdPlan ? planComponents(cdPlan) : [];
+  const cdTestN = cdComponents.length;
+  const cdTestRows = cdPlan
+    ? [
+        ...cdPlan.types.map((t) => ({
+          type: t.name,
+          qty: t.count + (t.count === 1 ? " avaliação" : " avaliações"),
+          peso: "",
+          pct: "",
+          each: "Média do tipo",
+        })),
+        ...(cdPlan.exam
+          ? [
+              {
+                type: "Exame final",
+                qty: cdPlan.resit ? "Com recorrência" : "Sem recorrência",
+                peso: cdPlan.examWeight + "%",
+                pct: cdPlan.examWeight + "%",
+                each: "Peso na nota final",
+              },
+            ]
+          : []),
+      ]
+    : [];
   const cdCap = cdT.reduce((a, t) => a + t.cap, 0),
     cdN = cdT.reduce((a, t) => a + t.n, 0);
   const cd = cdC ? { name: cdC.name, icon: cdC.icon, levels: cdC.levels } : {};
@@ -295,12 +350,7 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     cdtHd = turHdF("cdt");
   const cdTurmaRows = cdtP.rows.map((t) => ({
     ...tRow(t),
-    onClick: () =>
-      tSt(t) === "cancel"
-        ? this.say("Turma anulada")
-        : tSt(t) === "done"
-          ? this.say("Turma concluída · " + t.n + " alunos no histórico")
-          : this.setState({ cdTab: "alunos", cdTurma: t.id }),
+    onClick: () => openPage(t),
   }));
   const cdTurmaChips = [
     { id: "all", label: "Todas as turmas", n: cdS.length },
@@ -348,26 +398,6 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
         this.setState({ sel: x.id, tab: "resumo", sheet: "student" }),
     };
   });
-  const te = S.tEdit || [],
-    teTotal = te.reduce((a, r) => a + (Number(r.peso) || 0), 0);
-  const teUpd = (i, patch) =>
-    this.setState((st) => ({
-      tEdit: st.tEdit.map((r, j) => (j === i ? { ...r, ...patch } : r)),
-    }));
-  const teRows = te.map((r, i) => ({
-    type: r.type,
-    qty: r.qty,
-    peso: r.peso,
-    types: TTYPES.map((o) => ({ o })),
-    onType: (e) => teUpd(i, { type: e.target.value }),
-    onPeso: (e) =>
-      teUpd(i, { peso: e.target.value.replace(/[^0-9]/g, "").slice(0, 3) }),
-    dec: () => teUpd(i, { qty: Math.max(1, r.qty - 1) }),
-    inc: () => teUpd(i, { qty: Math.min(10, r.qty + 1) }),
-    decOp: r.qty <= 1 ? ".35" : "1",
-    remove: () =>
-      this.setState((st) => ({ tEdit: st.tEdit.filter((_, j) => j !== i) })),
-  }));
   const cdsById = new Map(cdStuSrc.map((x, i) => [x.id, cdStuRows[i]]));
   const cdsP =
     cdC && cdTIds.length
@@ -391,9 +421,59 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     phone: this.hd("cds", "phone", "Telefone", "name"),
     st: this.hd("cds", "st", "Estado", "name"),
   };
+  const tdEdit = () => {
+    const [startTime = "", endTime = ""] = String(tdT.time || "").split(
+      /\s*[–-]\s*/u,
+    );
+    const days = String(tdT.days || "")
+      .split("·")
+      .map((day) => day.trim())
+      .filter(Boolean);
+    this.setState({
+      tdRoster: null,
+      turmaOpen: true,
+      turmaForm: {
+        id: tdT.id,
+        centre: curS,
+        course: tdT.course,
+        name: tdT.name || "",
+        profId: tdT.profId || "",
+        room: tdT.room || "",
+        startTime,
+        endTime,
+        sd: tdT.sd || "",
+        ed: tdT.ed || "",
+      },
+      tDays: Object.fromEntries(days.map((day) => [day, true])),
+    });
+  };
+  // The class page: students, attendance, grades and certificates.
+  const cw = tdT
+    ? classWorkspaceView.call(this, {
+        D,
+        S,
+        cls: tdT,
+        status: tSt(tdT),
+        statusLabel: {
+          label: TST[tSt(tdT)][0],
+          bg: TST[tSt(tdT)][1],
+          fg: TST[tSt(tdT)][2],
+        },
+        period: fd(tdT.sd) + " – " + fd(tdT.ed),
+        classes: (isProf ? myT : D.turmas).filter((t) => !S.cancelledT[t.id]),
+        perms,
+        openPlan: openTests,
+        edit: () => tdEdit(),
+        cancel: () => this.setState({ tCancel: tdT.id }),
+      })
+    : null;
   return {
-    isCourses: S.screen === "courses" && !(cdC && !isProf),
-    isCourseDetail: S.screen === "courses" && !!cdC && !isProf,
+    isCourses: S.screen === "courses" && !cdC && !tdT,
+    isCourseDetail: S.screen === "courses" && !!cdC && !tdT,
+    isClassPage: S.screen === "courses" && !!tdT,
+    cw,
+    hasCourseCards: courseCards.length > 0,
+    canManageClasses: !!perms?.manage,
     courseCards,
     cd,
     cdStats,
@@ -409,65 +489,15 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     cdIsAlunos: cdTab === "alunos",
     cdIsTestes: cdTab === "testes",
     cdTestRows,
-    cdNoTests: !cdTests.length,
-    cdTestSub:
-      cdTestN +
-      (cdTestN === 1 ? " avaliação" : " avaliações") +
-      " por turma · nota final de 0 a 20 valores",
+    cdNoTests: !cdTestN,
+    cdTestSub: cdPlan
+      ? planSummary(cdPlan) + " · nota final de 0 a 20 valores"
+      : "",
+    cdCanEditPlan: !!perms?.manage,
     openTEdit: () => openTests(cdC),
-    teRows,
-    addTRow: () =>
-      this.setState((st) => ({
-        tEdit: [
-          ...st.tEdit,
-          {
-            type:
-              TTYPES.find((o) => !st.tEdit.some((r) => r.type === o)) ||
-              "Teste escrito",
-            qty: 1,
-            peso: "",
-          },
-        ],
-      })),
-    teTotal: teTotal + "%",
-    teOk: teTotal === 100,
-    teBad: teTotal !== 100,
-    teMsg:
-      teTotal > 100
-        ? "Excede 100% em " + (teTotal - 100) + "%"
-        : "Faltam " + (100 - teTotal) + "% para 100%",
-    teCount: te.reduce((a, r) => a + r.qty, 0) + " avaliações por turma",
-    saveTEdit: () => {
-      if (!te.length) {
-        this.say("Adicione pelo menos um tipo de teste");
-        return;
-      }
-      const weightError = firstError(
-        ...te.map((r) => numberError("Peso", r.peso, IR.weight)),
-      );
-      if (weightError) {
-        this.say(weightError);
-        return;
-      }
-      if (teTotal !== 100) {
-        this.say("Os pesos devem somar 100%");
-        return;
-      }
-      const course = D.courses.find((c) => c.id === S.tEditFor) || cdC;
-      if (!course) return;
-      course.tests = te.map((r) => ({
-        type: r.type,
-        qty: r.qty,
-        peso: Number(r.peso),
-      }));
-      this.setState({ tEdit: null, tEditFor: null });
-      this.say("Plano de avaliação actualizado");
-    },
-    tEditCourse:
-      (D.courses.find((c) => c.id === S.tEditFor) || cdC)?.name || "",
     cdNoTurmas: !cdTAll.length,
     cdNoStu: !cdStuRows.length,
-    cdShowNewTurma: cdTab === "turmas" && !isProf,
+    cdShowNewTurma: cdTab === "turmas" && !!perms?.manage,
     editCourse: () => openCatalog("course", cdC.id),
     turmaRows: turmaRowsNew,
     turPg: turP.pg,
@@ -479,7 +509,8 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     tfCount: tFilt.length + (tFilt.length === 1 ? " turma" : " turmas"),
     tfEmpty: !tFilt.length,
     tfHasFilter: tfSt !== "all" || yFrom !== "all" || yTo !== "all",
-    tdOpen: !!tdT,
+    // The class opens as a page (cw); the older summary dialog stays closed.
+    tdOpen: false,
     td,
     tdHasMore: !!td.more,
     tdCanStu: tdLive && tdStu.length > 0,
@@ -497,16 +528,17 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
         stuYear: "all",
         tDetail: null,
       }),
-    tdGoCourse: () => {
-      this.setState({
-        tDetail: null,
-        courseSel: tdT.course,
-        cdTab: "turmas",
-        cdTurma: "all",
-      });
-      window.scrollTo(0, 0);
-    },
-    tdCancel: () => this.setState({ tDetail: null, tCancel: tdT.id }),
+    tdRoster,
+    tdInfo: !tdRoster,
+    tdRosterRows,
+    tdRosterEmpty: !tdRosterRows.length,
+    tdRosterCount:
+      tdStu.length + (tdStu.length === 1 ? " estudante" : " estudantes"),
+    tdViewTurma: () => this.setState({ tdRoster: tdT.id }),
+    tdBack: () => this.setState({ tdRoster: null }),
+    tdCanEdit: !!perms?.manage && tdLive,
+    tdEdit,
+    tdCancel: () => this.setState({ tCancel: tdT.id }),
     newTurma: (this._openTurmaForm = () =>
       this.setState({
         turmaOpen: true,
@@ -528,17 +560,41 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     saveTurma: () => {
       const form = this.state.turmaForm;
       if (!form || form.centre !== curS) return;
+      const editing = form.id
+        ? D.turmas.find((turma) => turma.id === form.id)
+        : null;
+      if (form.id && !editing) {
+        this.say("A turma já não está disponível para edição");
+        return;
+      }
+      const enrolled = editing
+        ? Math.max(
+            editing.n || 0,
+            D.students.filter((x) => x.turmas.includes(editing.id)).length,
+          )
+        : 0;
+      const capacity =
+        D.rooms?.find((room) => room.name === form.room)?.capacity || 0;
       const error = firstError(
         D.courses.some((course) => course.id === form.course)
           ? ""
           : "Seleccione um curso válido",
+        editing && enrolled && form.course !== editing.course
+          ? "Não é possível alterar o curso de uma turma com estudantes inscritos"
+          : "",
         textError("Nível / nome", form.name, IR.className),
-        availableProfessors.some((user) => user.id === form.profId)
+        availableProfessors.some((user) => user.id === form.profId) ||
+          (editing && form.profId === editing.profId)
           ? ""
           : "Seleccione um professor válido",
-        D.rooms?.some((room) => room.name === form.room && room.capacity)
-          ? ""
-          : "Seleccione uma sala com capacidade definida",
+        capacity ? "" : "Seleccione uma sala com capacidade definida",
+        editing && capacity < enrolled
+          ? "A sala seleccionada tem " +
+              capacity +
+              " lugares, mas a turma tem " +
+              enrolled +
+              " estudantes inscritos"
+          : "",
         /^([01]\d|2[0-3]):[0-5]\d$/u.test(form.startTime) &&
           /^([01]\d|2[0-3]):[0-5]\d$/u.test(form.endTime) &&
           form.endTime > form.startTime
@@ -557,23 +613,34 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
         this.say(error);
         return;
       }
-      D.turmas.push({
-        id: "t" + crypto.randomUUID().replace(/-/g, "").slice(0, 16),
+      const fields = {
         course: form.course,
         name: form.name.trim(),
-        prof: availableProfessors.find((user) => user.id === form.profId).name,
+        prof:
+          availableProfessors.find((user) => user.id === form.profId)?.name ||
+          editing?.prof,
         profId: form.profId,
         room: form.room,
         time: form.startTime + "–" + form.endTime,
         days: ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
           .filter((day) => this.state.tDays[day])
           .join(" · "),
-        cap: D.rooms.find((room) => room.name === form.room).capacity,
-        n: 0,
+        cap: capacity,
         sd: form.sd,
         ed: form.ed,
         start: form.sd.slice(8) + " " + MES[+form.sd.slice(5, 7) - 1],
         end: form.ed.slice(8) + " " + MES[+form.ed.slice(5, 7) - 1],
+      };
+      if (editing) {
+        Object.assign(editing, fields);
+        this.setState({ turmaOpen: false, turmaForm: null });
+        this.say("Turma actualizada · horário publicado");
+        return;
+      }
+      D.turmas.push({
+        id: "t" + crypto.randomUUID().replace(/-/g, "").slice(0, 16),
+        ...fields,
+        n: 0,
       });
       this.setState({ turmaOpen: false, turmaForm: null });
       this.say("Turma criada · horário publicado");

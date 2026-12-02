@@ -1,6 +1,11 @@
-import { api, fetchListPage } from "../data/api.ts";
+import { api, fetchListPage, saveMessagingCredentials } from "../data/api.ts";
 import type { ListPage, ListParams } from "../data/api.ts";
 import type { AdminCentre } from "../data/administration.ts";
+import type {
+  CredentialStatus,
+  CredentialsStatus,
+  ReceiptSenders,
+} from "../data/receiptDelivery.ts";
 
 export type { AdminCentre, CentreManager } from "../data/administration.ts";
 
@@ -14,7 +19,6 @@ export type CentreInput = {
   tax_id: string;
   phone: string;
   email: string;
-  enrolment_fee: number;
   status: "active" | "archived";
   manager_email?: string;
   manager_name?: string;
@@ -46,7 +50,6 @@ function centreBody(input: CentreInput, base: Record<string, unknown> = {}) {
     name: input.name.trim(),
     city: input.city.trim(),
     plan: input.plan,
-    enrolment_fee: { amount: input.enrolment_fee, currency: "MZN" },
     status: input.status,
     ...(input.manager_email
       ? {
@@ -115,4 +118,43 @@ export function slugify(text: string) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)
     .replace(/-+$/, "");
+}
+
+/** The direct delivery of a centre's receipts, as administrators set it up. */
+export type ReceiptDeliveryAdmin = ReceiptSenders & {
+  credentials: CredentialsStatus;
+};
+
+const deliveryPath = (centre: string) =>
+  `/admin/centres/${encodeURIComponent(centre)}/receipt-delivery`;
+
+export async function fetchReceiptDelivery(
+  centre: string,
+): Promise<ReceiptDeliveryAdmin> {
+  const response = await api.get<ReceiptDeliveryAdmin>(deliveryPath(centre));
+  return response.data;
+}
+
+/** Saves the sender address and number ("" removes one and its channel). */
+export async function saveReceiptSenders(
+  centre: string,
+  senders: ReceiptSenders,
+): Promise<ReceiptDeliveryAdmin> {
+  const response = await api.put<ReceiptDeliveryAdmin>(
+    deliveryPath(centre),
+    senders,
+  );
+  return response.data;
+}
+
+/** Saves (or, with null, removes) a provider's credentials for a centre. */
+export async function saveCentreCredentials(
+  centre: string,
+  provider: string,
+  values: Record<string, string> | null,
+): Promise<CredentialStatus> {
+  return saveMessagingCredentials(
+    `${deliveryPath(centre)}/credentials/${encodeURIComponent(provider)}`,
+    values,
+  );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   ButtonHTMLAttributes,
   ChangeEvent,
@@ -17,8 +17,6 @@ import { CENTRE_PLANS } from "../data/fieldRules.ts";
 import {
   INPUT_RULES as IR,
   firstError,
-  numberError,
-  parseNumber,
   phoneError,
   taxIdError,
   textError,
@@ -29,15 +27,27 @@ import type { AdminTab } from "../router/paths.ts";
 import { APP_NAME, BrandMark } from "../components/BrandLogo.tsx";
 import { StatusScreen } from "../components/StatusScreen.tsx";
 import {
+  Credentials,
+  SenderField,
+} from "../components/ReceiptDeliverySettings.tsx";
+import { isEmail, whatsappNumber } from "../data/receiptDelivery.ts";
+import {
   createCentre,
   fetchAdminCentres,
+  fetchReceiptDelivery,
+  saveCentreCredentials,
+  saveReceiptSenders,
   fetchAuditPage,
   fetchSignInsPage,
   setCentreStatus,
   slugify,
   updateCentre,
 } from "./adminApi.ts";
-import type { AdminCentre, CentreInput } from "./adminApi.ts";
+import type {
+  AdminCentre,
+  CentreInput,
+  ReceiptDeliveryAdmin,
+} from "./adminApi.ts";
 import { enterCentre, leaveCentre } from "./centreAccess.ts";
 
 /**
@@ -300,7 +310,6 @@ type CentreForm = {
   taxId: string;
   phone: string;
   email: string;
-  fee: string;
   managerEmail: string;
   managerName: string;
 };
@@ -316,14 +325,12 @@ const EMPTY_FORM: CentreForm = {
   taxId: "",
   phone: "",
   email: "",
-  fee: "",
   managerEmail: "",
   managerName: "",
 };
 
 function formFor(centre: AdminCentre): CentreForm {
   const text = (key: string) => String(centre[key] ?? "");
-  const fee = centre.enrolment_fee as { amount?: number } | undefined;
   return {
     mode: "edit",
     centre,
@@ -336,7 +343,6 @@ function formFor(centre: AdminCentre): CentreForm {
     taxId: text("tax_id"),
     phone: text("phone"),
     email: text("email"),
-    fee: fee?.amount === undefined ? "" : String(fee.amount),
     managerEmail: centre.manager?.email ?? "",
     managerName: centre.manager?.name ?? "",
   };
@@ -366,6 +372,8 @@ function CentresTab({ me }: { me: AdminSelf }) {
     queryFn: fetchAdminCentres,
   });
   const [form, setForm] = useState<CentreForm | null>(null);
+  // The receipt delivery set-up of one centre (senders and credentials).
+  const [receipts, setReceipts] = useState<AdminCentre | null>(null);
   const [notice, setNotice] = useState<{
     tone: "ok" | "error";
     text: string;
@@ -517,6 +525,13 @@ function CentresTab({ me }: { me: AdminSelf }) {
                   Editar
                 </SecondaryButton>
                 <SecondaryButton
+                  onClick={() => setReceipts(centre)}
+                  data-testid={"centre-receipts-" + centre.id}
+                >
+                  <Icon name="receipt_long" />
+                  Recibos
+                </SecondaryButton>
+                <SecondaryButton
                   disabled={archive.isPending}
                   onClick={() => archive.mutate(centre)}
                 >
@@ -570,6 +585,12 @@ function CentresTab({ me }: { me: AdminSelf }) {
           </div>
         </div>
       ) : null}
+      {receipts ? (
+        <ReceiptDeliveryDialog
+          centre={receipts}
+          onClose={() => setReceipts(null)}
+        />
+      ) : null}
       {form ? (
         <CentreDialog
           form={form}
@@ -591,6 +612,173 @@ function CentresTab({ me }: { me: AdminSelf }) {
         />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * The direct delivery of a centre's receipts: the sender email address
+ * (Resend) and WhatsApp number (Twilio) and the providers' credentials. The
+ * centre's Gestor principal only switches each channel on or off.
+ */
+function ReceiptDeliveryDialog({
+  centre,
+  onClose,
+}: {
+  centre: AdminCentre;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<ReceiptDeliveryAdmin | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState<{
+    tone: "ok" | "error";
+    text: string;
+  } | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchReceiptDelivery(centre.id)
+      .then((value) => live && setData(value))
+      .catch((error) => live && setLoadError(errorMessage(error)));
+    return () => {
+      live = false;
+    };
+  }, [centre.id]);
+  const saveSender = (key: "email_from" | "whatsapp_from", raw: string) => {
+    if (!data) return false;
+    const value = raw.trim();
+    const email = key === "email_from";
+    const normalised = email ? value : value ? whatsappNumber(value) : "";
+    if (email ? value && !isEmail(value) : value && !normalised) {
+      setNotice({
+        tone: "error",
+        text: email
+          ? "Email remetente inválido"
+          : "Número WhatsApp inválido · use o formato +258 84 000 0000",
+      });
+      return false;
+    }
+    if (normalised === data[key]) return true;
+    saveReceiptSenders(centre.id, {
+      email_from: data.email_from,
+      whatsapp_from: data.whatsapp_from,
+      [key]: normalised,
+    })
+      .then((value) => {
+        setData(value);
+        setNotice({
+          tone: "ok",
+          text: email
+            ? "Email remetente guardado"
+            : "Número WhatsApp remetente guardado",
+        });
+      })
+      .catch((error) =>
+        setNotice({ tone: "error", text: errorMessage(error) }),
+      );
+    return true;
+  };
+  const rds = {
+    canEdit: true,
+    creds: data?.credentials ?? null,
+    credsError: loadError,
+    saveCreds: async (
+      provider: "resend" | "twilio",
+      values: Record<string, string> | null,
+    ) => {
+      const name = provider === "resend" ? "Resend" : "Twilio";
+      try {
+        const status = await saveCentreCredentials(centre.id, provider, values);
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                credentials: { ...current.credentials, [provider]: status },
+              }
+            : current,
+        );
+        setNotice({
+          tone: "ok",
+          text: values
+            ? `Credenciais do ${name} guardadas`
+            : `Credenciais do ${name} removidas · envio directo desactivado no centro`,
+        });
+        return true;
+      } catch (error) {
+        setNotice({ tone: "error", text: errorMessage(error) });
+        return false;
+      }
+    },
+  };
+  const channels = [
+    {
+      provider: "resend" as const,
+      key: "email_from" as const,
+      title: "Email (Resend)",
+      label: "Email remetente",
+      placeholder: "recibos@seu-dominio.co.mz",
+      hint: "Domínio verificado no Resend.",
+    },
+    {
+      provider: "twilio" as const,
+      key: "whatsapp_from" as const,
+      title: "WhatsApp (Twilio)",
+      label: "Número WhatsApp remetente",
+      placeholder: "+258 84 000 0000",
+      hint: "Número activo para WhatsApp no Twilio.",
+    },
+  ];
+  return (
+    <div className="admin-layer" role="presentation">
+      <div className="admin-scrim" onClick={onClose} />
+      <div
+        className="admin-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-receipts-title"
+        data-testid="admin-receipt-delivery"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="admin-receipts-title" className="text-lg font-semibold">
+              Recibos · {centre.name}
+            </h2>
+            <p className="text-[#6e6668]">
+              Remetentes e credenciais do envio directo de recibos. O Gestor
+              principal do centro apenas activa ou desactiva cada canal.
+            </p>
+          </div>
+          <SecondaryButton onClick={onClose} aria-label="Fechar">
+            <Icon name="close" />
+          </SecondaryButton>
+        </div>
+        {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+        {loadError ? <Notice tone="error">{loadError}</Notice> : null}
+        {!data && !loadError ? (
+          <div className="min-h-24" role="status" aria-label="A carregar" />
+        ) : null}
+        {data
+          ? channels.map((channel) => (
+              <section
+                key={channel.provider}
+                className="flex flex-col gap-2 border-t border-[#f1eced] pt-3"
+              >
+                <h3 className="font-semibold">{channel.title}</h3>
+                <SenderField
+                  label={channel.label}
+                  value={data[channel.key]}
+                  placeholder={channel.placeholder}
+                  disabled={false}
+                  onSave={(value) => saveSender(channel.key, value)}
+                  testId={"admin-receipt-" + channel.key}
+                />
+                <span className="text-[11px] text-[#8a8083]">
+                  {channel.hint}
+                </span>
+                <Credentials provider={channel.provider} rds={rds} />
+              </section>
+            ))
+          : null}
+      </div>
+    </div>
   );
 }
 
@@ -654,7 +842,6 @@ function CentreDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const fee = parseNumber(form.fee);
     const managerEmail = form.managerEmail.trim().toLowerCase();
     const problem = firstError(
       !form.name.trim() || !form.city.trim()
@@ -666,10 +853,6 @@ function CentreDialog({
       idTaken ? "Este ID já está a ser usado por outro centro" : "",
       textError("Nome", form.name, IR.centreName),
       textError("Localização", form.city, IR.centreCity),
-      String(form.fee).trim() === "" || !Number.isFinite(fee) || fee < 0
-        ? "Indique a taxa de inscrição do centro"
-        : "",
-      numberError("Taxa de inscrição", form.fee, IR.enrolmentFee),
       taxIdError("NUIT", form.taxId, IR.centreTaxId),
       phoneError("Telefone", form.phone, IR.centrePhone),
       textError("Email", form.email, IR.centreEmail),
@@ -698,7 +881,6 @@ function CentreDialog({
       tax_id: form.taxId,
       phone: form.phone,
       email: form.email,
-      enrolment_fee: fee,
       status: initial.centre?.status === "archived" ? "archived" : "active",
       ...(isNew || managerChanged
         ? { manager_email: managerEmail, manager_name: form.managerName }
@@ -764,9 +946,6 @@ function CentreDialog({
                 <option key={plan}>{plan}</option>
               ))}
             </select>
-          </Field>
-          <Field label="Taxa de inscrição anual (MT)">
-            <input value={form.fee} onChange={set("fee")} inputMode="decimal" />
           </Field>
           <Field label="NUIT">
             <input
@@ -869,7 +1048,7 @@ const MODULES = [
   "Despesas",
   "Estudantes",
   "Presenças",
-  "Propinas",
+  "Mensalidades",
 ];
 
 const PAGE = 25;

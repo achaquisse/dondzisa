@@ -1,9 +1,9 @@
-import { screenFromPath, screenPaths } from "./paths.ts";
+import { classTabs, screenFromPath, screenPaths } from "./paths.ts";
 import type { createMockData } from "../data/mockData.ts";
 
 /** The tuition period the payments screen shows by default. */
-export const DEFAULT_PAY_FROM = "2026-01";
-export const DEFAULT_PAY_TO = "2026-12";
+export const DEFAULT_PAY_FROM = "2026-01-01";
+export const DEFAULT_PAY_TO = "2026-12-31";
 
 /** Rows per page in lists unless the user picks another size. */
 export const DEFAULT_PAGE_SIZE = 25;
@@ -22,7 +22,6 @@ const fields = {
     ["sortDir", "order", "asc"],
     ["tab", "tab", "resumo"],
     ["wz", "step", 0],
-    ["enrollSel", "enrollClass", "t4"],
   ],
   courses: [
     ["cdTab", "tab", "turmas"],
@@ -30,20 +29,23 @@ const fields = {
     ["tfSt", "status", "all"],
     ["tfFrom", "from", "all"],
     ["tfTo", "to", "all"],
+    // Class page: separator, assessment being graded, attendance day.
+    ["cwTab", "view", "alunos"],
+    ["cwComp", "assessment", ""],
+    ["attDate", "date", ""],
   ],
-  attendance: [["attDate", "date", ""]],
   reports: [
     ["repFrom", "from", ""],
     ["repTo", "to", ""],
   ],
   payments: [
-    ["payTab", "tab", "late"],
+    ["payTab", "tab", "all"],
     // Due periods ("YYYY-MM") of the tuition listed.
     ["pFrom", "from", DEFAULT_PAY_FROM],
     ["pTo", "to", DEFAULT_PAY_TO],
     ["pq", "q", ""],
     ["pCourse", "course", "all"],
-    ["pSort", "sort", "due"],
+    ["pSort", "sort", "st"],
     ["pDir", "dir", "asc"],
     ["pPage", "page", 0],
     ["pSize", "size", DEFAULT_PAGE_SIZE],
@@ -63,9 +65,7 @@ const fields = {
 
 const tables = {
   students: ["stu"],
-  courses: ["tur", "cdt", "cds"],
-  attendance: ["att"],
-  grades: ["grd"],
+  courses: ["tur", "cdt", "cds", "att", "cws"],
   expenses: ["xl", "xmp", "xh"],
 };
 
@@ -78,8 +78,6 @@ const reset = {
   sq: "",
   expOpen: false,
   turmaOpen: false,
-  enrollOpen: false,
-  certOpen: false,
   photoOpen: false,
   editOpen: false,
   docOpen: null,
@@ -99,11 +97,13 @@ const reset = {
   tAs: null,
   tCancel: null,
   act: null,
+  cwStu: null,
+  certFor: null,
 };
 
 const tabValues = {
   reports: ["fin", "desp", "insc", "desist", "acad"],
-  settings: ["users", "roles", "profs", "catalog", "enrolment"],
+  settings: ["users", "roles", "profs", "catalog", "enrolment", "certificates"],
 };
 
 const ids = (records, id) => records?.some((record) => record.id === id);
@@ -175,7 +175,13 @@ export function readNavigation(
       state.tab = "resumo";
   }
   if (screen === "courses") {
-    if (pathname.startsWith("/courses/classes/")) {
+    const legacy = /^\/(attendance|grades)(?:\/([^/]+))?$/.exec(pathname);
+    if (legacy) {
+      // Older attendance and grades links open that page of the class.
+      if (legacy[2] && !ids(data.turmas, legacy[2])) return null;
+      state.tDetail = legacy[2] || null;
+      state.cwTab = legacy[1] === "attendance" ? "presencas" : "avaliacoes";
+    } else if (pathname.startsWith("/courses/classes/")) {
       const id = pathname.slice("/courses/classes/".length);
       if (!ids([...data.turmas, ...(data.pastTurmas || [])], id)) return null;
       state.tDetail = id;
@@ -188,11 +194,11 @@ export function readNavigation(
       state.cdTab = "turmas";
     if (state.cdTurma !== "all" && !ids(data.turmas, state.cdTurma))
       state.cdTurma = "all";
-  }
-  if (screen === "attendance" || screen === "grades") {
-    const id = pathname.slice(screenPaths[screen].length + 1);
-    if (id && !ids(data.turmas, id)) return null;
-    state[screen === "attendance" ? "attTurma" : "gradeTurma"] = id || "t1";
+    if (!(classTabs as readonly string[]).includes(state.cwTab))
+      state.cwTab = "alunos";
+    if (!/^[\w.-]{0,60}$/.test(state.cwComp)) state.cwComp = "";
+    if (state.attDate && !/^\d{4}-\d{2}-\d{2}$/.test(state.attDate))
+      state.attDate = "";
   }
   if (tabValues[screen]) {
     const tab = pathname.slice(screenPaths[screen].length + 1);
@@ -202,16 +208,24 @@ export function readNavigation(
   }
   if (screen === "payments") {
     if (!["late", "pending", "paid", "cancel", "all"].includes(state.payTab))
-      state.payTab = "late";
+      state.payTab = "all";
     if (!["due", "student", "amt", "st"].includes(state.pSort))
-      state.pSort = "due";
+      state.pSort = "st";
     if (!["asc", "desc"].includes(state.pDir)) state.pDir = "asc";
     if (!ids(data.courses, state.pCourse) && state.pCourse !== "all")
       state.pCourse = "all";
     state.pSize = Math.max(1, state.pSize);
-    const period = /^\d{4}-(0[1-9]|1[0-2])$/;
-    if (!period.test(state.pFrom)) state.pFrom = DEFAULT_PAY_FROM;
-    if (!period.test(state.pTo)) state.pTo = DEFAULT_PAY_TO;
+    // Due dates (ISO); links with whole months ("YYYY-MM") still work.
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/;
+    const day = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+    if (month.test(state.pFrom)) state.pFrom += "-01";
+    if (month.test(state.pTo)) {
+      const [y, m] = state.pTo.split("-").map(Number);
+      state.pTo +=
+        "-" + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0");
+    }
+    if (!day.test(state.pFrom)) state.pFrom = DEFAULT_PAY_FROM;
+    if (!day.test(state.pTo)) state.pTo = DEFAULT_PAY_TO;
     if (state.pTo < state.pFrom) state.pTo = state.pFrom;
   }
   if (screen === "expenses") {
@@ -243,8 +257,13 @@ export function readNavigation(
   if (modal === "new-class" && screen === "courses") state.turmaOpen = true;
   if (modal === "new-expense" && screen === "expenses") state.expOpen = true;
   if (state.sheet === "student") {
-    if (modal === "enroll") state.enrollOpen = true;
-    if (modal === "certificate") state.certOpen = true;
+    // Enrolment in a class: the enrolment wizard over the profile.
+    if (modal === "enroll") {
+      state.newOpen = true;
+      state.wzMode = "class";
+      state.renewSid = state.sel;
+      state.wz = 0;
+    }
     if (modal === "photo") state.photoOpen = true;
     if (modal === "edit") state.editOpen = true;
     if (modal === "document")
@@ -275,6 +294,11 @@ export function readNavigation(
   if (modal === "profile" && id) state.pfU = id;
   if (screen === "courses" && modal === "cancel-class" && ids(data.turmas, id))
     state.tCancel = id;
+  if (screen === "courses" && state.tDetail && id) {
+    // A student of the class (attendance and grades) or their certificate.
+    if (modal === "class-student" && ids(data.students, id)) state.cwStu = id;
+    if (modal === "certificate" && ids(data.students, id)) state.certFor = id;
+  }
   if (screen === "settings") {
     if (modal === "user" && id) state.uDet = id;
     if (modal === "invite" || modal === "create-user")
@@ -303,7 +327,7 @@ export function writeNavigation(state: NavigationState): string {
   let pathname = screenPaths[screen];
   const params = new URLSearchParams();
   if (screen === "students") {
-    if (state.newOpen) pathname += "/new";
+    if (state.newOpen && state.wzMode !== "class") pathname += "/new";
     else if (state.sheet === "student" && state.sel)
       pathname += `/${encodeURIComponent(state.sel)}`;
   }
@@ -313,16 +337,27 @@ export function writeNavigation(state: NavigationState): string {
     else if (state.courseSel)
       pathname += `/${encodeURIComponent(state.courseSel)}`;
   }
-  if (screen === "attendance" && state.attTurma && state.attTurma !== "t1")
-    pathname += `/${encodeURIComponent(state.attTurma)}`;
-  if (screen === "grades" && state.gradeTurma && state.gradeTurma !== "t1")
-    pathname += `/${encodeURIComponent(state.gradeTurma)}`;
   if (tabValues[screen]) {
     const tab = state[screen === "reports" ? "repTab" : "setTab"];
     if (tab && tab !== tabValues[screen][0])
       pathname += `/${encodeURIComponent(tab)}`;
   }
+  // The class page's own fields only while a class is open.
+  const classFields = new Set(["cwTab", "cwComp", "attDate"]);
   for (const [field, key, fallback] of fields[screen] || []) {
+    if (screen === "courses" && classFields.has(field) && !state.tDetail)
+      continue;
+    if (
+      screen === "courses" &&
+      state.tDetail &&
+      ["cdTab", "cdTurma", "tfSt", "tfFrom", "tfTo"].includes(field)
+    )
+      continue;
+    if (
+      (field === "attDate" && state.cwTab !== "presencas") ||
+      (field === "cwComp" && state.cwTab !== "avaliacoes")
+    )
+      continue;
     if (state[field] != null && state[field] !== fallback)
       params.set(key, String(state[field]));
   }
@@ -349,8 +384,7 @@ export function writeNavigation(state: NavigationState): string {
     modal("search");
     if (state.sq) params.set("search", state.sq);
   } else if (screen === "students" && state.sheet === "student") {
-    if (state.enrollOpen) modal("enroll");
-    else if (state.certOpen) modal("certificate");
+    if (state.newOpen && state.wzMode === "class") modal("enroll");
     else if (state.photoOpen) modal("photo");
     else if (state.editOpen) modal("edit");
     else if (state.docOpen) {
@@ -358,6 +392,10 @@ export function writeNavigation(state: NavigationState): string {
       params.set("mode", state.docOpen.mode);
     }
   } else if (screen === "courses" && state.turmaOpen) modal("new-class");
+  else if (screen === "courses" && state.tDetail && state.certFor)
+    modal("certificate", state.certFor);
+  else if (screen === "courses" && state.tDetail && state.cwStu)
+    modal("class-student", state.cwStu);
   else if (screen === "courses" && state.tCancel)
     modal("cancel-class", state.tCancel);
   else if (screen === "expenses") {

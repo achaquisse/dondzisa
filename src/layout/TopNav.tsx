@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { display } from "../components/render.ts";
 import { APP_NAME, BrandMark } from "../components/BrandLogo.tsx";
@@ -28,82 +29,153 @@ function Avatar({ v, size = "" }) {
   );
 }
 
-/** Module launcher: quick switching between modules from any screen. */
-function ModulesMenu({ v }) {
+const GAP = 2;
+
+/** A module's button in the top bar or in the "Mais" menu. */
+function ModuleLabel({ m }) {
+  const { t: translateUi } = useTranslation();
+  return (
+    <>
+      <Icon name={m.icon} />
+      <span className="topnav-tab-label">{translateUi(m.label)}</span>
+      {m.count ? (
+        <span className="topnav-module-count" title={translateUi(m.alert)}>
+          {m.countLabel}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Main menu: the modules that fit in the top bar, then "Mais" with the
+ * modules that do not (before the search box).
+ */
+function ModulesBar({ v }) {
   const { t: translateUi } = useTranslation();
   const modules = (v.modules || []).filter((m) => !m.soon);
+  const nav = useRef<HTMLElement>(null);
+  const ruler = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(modules.length);
+  const key = modules.map((m) => m.id + ":" + m.count).join(",");
+  useLayoutEffect(() => {
+    const area = nav.current,
+      row = ruler.current;
+    if (!area || !row) return;
+    const update = () => {
+      const widths = [...row.children].map(
+        (child) => (child as HTMLElement).offsetWidth,
+      );
+      const more = widths.pop() || 0;
+      const room = area.clientWidth;
+      const total = (n: number) =>
+        widths.slice(0, n).reduce((sum, w) => sum + w, 0) +
+        Math.max(0, n - 1) * GAP;
+      if (total(widths.length) <= room) return setFit(widths.length);
+      let n = widths.length - 1;
+      while (n > 0 && total(n) + GAP + more > room) n--;
+      setFit(n);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [key]);
+  const shown = modules.slice(0, fit);
+  const rest = modules.slice(fit);
+  const restActive = rest.some((m) => m.active);
   return (
-    <div className="topnav-pop">
-      <button
-        className="topnav-modules"
-        onClick={v.toggleModules}
-        aria-expanded={!!v.modulesOpen}
-        aria-haspopup="true"
-        title={translateUi("Módulos")}
-      >
-        <Icon name="apps" />
-        <span className="topnav-modules-label">{translateUi("Módulos")}</span>
-        {v.alertTotal ? (
-          <span aria-hidden="true" className="topnav-alert-dot" />
-        ) : null}
-      </button>
-      {v.modulesOpen ? (
-        <>
-          <div
-            aria-hidden="true"
-            className="topnav-scrim"
-            onClick={v.closeModules}
-          />
-          <nav
-            aria-label={translateUi("Menu principal")}
-            className="topnav-menu topnav-menu-modules"
+    <nav
+      ref={nav}
+      aria-label={translateUi("Menu principal")}
+      className="topnav-mods"
+    >
+      {/* Measures every module (and "Mais") to decide how many fit. */}
+      <div ref={ruler} aria-hidden="true" className="topnav-mods-ruler">
+        {modules.map((m) => (
+          <span key={m.id} className="topnav-tab">
+            <ModuleLabel m={m} />
+          </span>
+        ))}
+        <span className="topnav-tab">
+          <Icon name="apps" />
+          <span className="topnav-tab-label">{translateUi("Mais")}</span>
+          <Icon name="expand_more" className="topnav-chevron" />
+        </span>
+      </div>
+      {shown.map((m) => (
+        <button
+          key={m.id}
+          className={"topnav-tab" + (m.active ? " topnav-tab-active" : "")}
+          aria-current={m.active ? "page" : undefined}
+          onClick={m.onClick}
+          title={translateUi(m.desc || m.label)}
+        >
+          <ModuleLabel m={m} />
+        </button>
+      ))}
+      {rest.length ? (
+        <div className="topnav-pop">
+          <button
+            className={
+              "topnav-tab topnav-more" +
+              (restActive ? " topnav-tab-active" : "")
+            }
+            onClick={v.toggleModules}
+            aria-expanded={!!v.modulesOpen}
+            aria-haspopup="true"
           >
-            <button
-              className={
-                "topnav-module mod-home" +
-                (v.homeActive ? " topnav-module-active" : "")
-              }
-              aria-current={v.homeActive ? "page" : undefined}
-              onClick={v.goHome}
-            >
-              <span className="topnav-module-icon">
-                <Icon name="home" />
-              </span>
-              <span className="topnav-module-label">
-                {translateUi("Início")}
-              </span>
-            </button>
-            {modules.map((m) => (
-              <button
-                key={m.id}
-                className={
-                  "topnav-module mod-" +
-                  m.id +
-                  (m.active ? " topnav-module-active" : "")
-                }
-                aria-current={m.active ? "page" : undefined}
-                onClick={m.onClick}
-              >
-                <span className="topnav-module-icon">
-                  <Icon name={m.icon} />
-                </span>
-                <span className="topnav-module-label">
-                  {translateUi(m.label)}
-                </span>
-                {m.count ? (
-                  <span
-                    className="topnav-module-count"
-                    title={translateUi(m.alert)}
+            <Icon name="apps" />
+            <span className="topnav-tab-label">{translateUi("Mais")}</span>
+            <Icon name="expand_more" className="topnav-chevron" />
+            {rest.some((m) => m.count) ? (
+              <span aria-hidden="true" className="topnav-alert-dot" />
+            ) : null}
+          </button>
+          {v.modulesOpen ? (
+            <>
+              <div
+                aria-hidden="true"
+                className="topnav-scrim"
+                onClick={v.closeModules}
+              />
+              <div className="topnav-menu topnav-menu-modules topnav-menu-more">
+                {rest.map((m) => (
+                  <button
+                    key={m.id}
+                    className={
+                      "topnav-module mod-" +
+                      m.id +
+                      (m.active ? " topnav-module-active" : "")
+                    }
+                    aria-current={m.active ? "page" : undefined}
+                    onClick={() => {
+                      v.closeModules();
+                      m.onClick();
+                    }}
                   >
-                    {m.countLabel}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </nav>
-        </>
+                    <span className="topnav-module-icon">
+                      <Icon name={m.icon} />
+                    </span>
+                    <span className="topnav-module-label">
+                      {translateUi(m.label)}
+                    </span>
+                    {m.count ? (
+                      <span
+                        className="topnav-module-count"
+                        title={translateUi(m.alert)}
+                      >
+                        {m.countLabel}
+                      </span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </div>
       ) : null}
-    </div>
+    </nav>
   );
 }
 
@@ -274,8 +346,7 @@ export function TopNav({ v }) {
           <BrandMark size={34} />
           <span className="topnav-brand-name">{APP_NAME}</span>
         </button>
-        <ModulesMenu v={v} />
-        <div className="topnav-spacer" />
+        <ModulesBar v={v} />
         <button
           className="topnav-search"
           onClick={v.openSpot}
