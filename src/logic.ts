@@ -118,7 +118,7 @@ import {
 } from "./data/assessment.ts";
 import { studentsView } from "./screens/students.ts";
 import { expensesView } from "./screens/expenses.ts";
-import { reportsView } from "./screens/reports.ts";
+import { reportsView, reportTabs } from "./screens/reports.ts";
 import { settingsView } from "./screens/settings.ts";
 import { dashboardView } from "./screens/dashboard.ts";
 import { paymentsView } from "./screens/payments.ts";
@@ -3885,7 +3885,8 @@ export class Logic extends DCLogic {
             xst,
           })
         : null;
-    // Reports screen: built only when the reports screen is open.
+    // Reports screen: built only when the reports screen is open. The payments
+    // screen shows the same tabs.
     const reportsVals =
       S.screen === "reports"
         ? reportsView.call(this, {
@@ -3900,13 +3901,14 @@ export class Logic extends DCLogic {
             live,
             monthLong,
             monthShort,
-            scr,
             tn,
             xRow,
             xSum,
             xk,
           })
-        : null;
+        : S.screen === "payments"
+          ? { repTabs: reportTabs.call(this, S) }
+          : null;
     // Settings screen and administration dialogs: built only when the settings
     // screen or an administration dialog is open.
     const settingsVals =

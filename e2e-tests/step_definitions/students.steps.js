@@ -160,7 +160,8 @@ When("I register the student {string} {string} through the wizard", (firstName, 
 });
 
 Then("the review step should show {string}", (text) => {
-  I.waitForText("Passo 5 de 5", 5);
+  // Not the step counter: existing students have fewer steps.
+  I.waitForText("Revisão e pagamento", 5);
   I.seeTextNormalized(text);
 });
 

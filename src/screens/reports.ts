@@ -4,6 +4,37 @@ import type { ExportDocument } from "../data/reportExport.ts";
 import type { Logic } from "../logic.ts";
 
 /**
+ * The tabs shared by the reports screen and its Mensalidades section, which is
+ * the payments screen.
+ */
+export function reportTabs(this: Logic, S: Record<string, any>) {
+  const onPayments = S.screen === "payments";
+  return [
+    ["payments", "Mensalidades"],
+    ["fin", "Facturação"],
+    ["desp", "Despesas"],
+    ["insc", "Inscrições"],
+    ["desist", "Desistências"],
+    ["acad", "Académico"],
+  ].map(([id, label]) => {
+    const active =
+      id === "payments" ? onPayments : !onPayments && S.repTab === id;
+    return {
+      label,
+      active,
+      onClick: () =>
+        id === "payments"
+          ? this.go("payments")
+          : onPayments
+            ? this.go("reports", { repTab: id })
+            : this.setState({ repTab: id }),
+      bg: active ? "#FDECEF" : "transparent",
+      fg: active ? "#B50F35" : "#6E6668",
+    };
+  });
+}
+
+/**
  * Reports screen: every report tab, its period and exports.
  *
  * Called by Logic.renderVals only while this part of the app is visible;
@@ -22,7 +53,6 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
     live,
     monthLong,
     monthShort,
-    scr,
     tn,
     xRow,
     xSum,
@@ -253,29 +283,7 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
   };
   // reports
   const RT = S.repTab;
-  const onPayments = scr === "payments";
-  const repTabs = [
-    ["payments", "Mensalidades"],
-    ["fin", "Facturação"],
-    ["desp", "Despesas"],
-    ["insc", "Inscrições"],
-    ["desist", "Desistências"],
-    ["acad", "Académico"],
-  ].map(([id, label]) => {
-    const active = id === "payments" ? onPayments : !onPayments && RT === id;
-    return {
-      label,
-      active,
-      onClick: () =>
-        id === "payments"
-          ? this.go("payments")
-          : onPayments
-            ? this.go("reports", { repTab: id })
-            : this.setState({ repTab: id }),
-      bg: active ? "#FDECEF" : "transparent",
-      fg: active ? "#B50F35" : "#6E6668",
-    };
-  });
+  const repTabs = reportTabs.call(this, S);
   const REPORT_PATHS = {
     fin: "financial",
     desp: "financial",
