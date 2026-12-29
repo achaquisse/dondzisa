@@ -28,7 +28,7 @@ Feature: Resilience to backend failures
     Given the backend is healthy but rejects saves with status 503
     And I open the application
     And I sign in with Google as "valter@omniscience.co.mz"
-    And I click "Presenças" in the sidebar
+    And I open the class "Inglês 1º Nível" on the "Presenças" tab
     And I mark "Abel Nhantumbo" as "P"
     And my changes are saved
     When I mark "Abel Nhantumbo" as "F"
@@ -42,7 +42,7 @@ Feature: Resilience to backend failures
     Given the backend is healthy but rejects saves with status 400
     And I open the application
     And I sign in with Google as "valter@omniscience.co.mz"
-    And I click "Presenças" in the sidebar
+    And I open the class "Inglês 1º Nível" on the "Presenças" tab
     And I mark "Abel Nhantumbo" as "P"
     And my changes are saved
     When I mark "Abel Nhantumbo" as "F"

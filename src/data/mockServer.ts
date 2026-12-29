@@ -20,10 +20,14 @@ import type {
 import {
   LIST_VIEWS,
   REFERENCE_DATE,
+  enrollmentsOf,
+  hashCode,
   runListView,
   studentCharges,
 } from "./listViews.ts";
 import { isEnrolmentFeeKey } from "./enrolmentYears.ts";
+import { planComponents, planOf } from "./assessment.ts";
+import { isoLabel } from "./tuition.ts";
 import type { ListQuery, ListView } from "./listViews.ts";
 import { buildPage, parseListRequest } from "./listQuery.ts";
 import { resolveAssociation } from "../auth/association.ts";
@@ -201,10 +205,91 @@ const deviceLabel = (request: MockRequest) => {
  * reference date, except the two most recent ones of students marked as late
  * payers.
  */
-function demoPayments(records: any): Record<string, true> {
+/**
+ * Demo history of the archived classes: as many students as each class
+ * recorded (preferring students who carried on in the same course), with
+ * their enrolments and final grades, so a finished class lists its record.
+ */
+function demoHistory(records: any) {
+  const enr: Record<string, any[]> = {};
+  const grades: Record<string, { scores: Record<string, number> }> = {};
+  const courseOf = new Map(
+    records.turmas.map((cls: any) => [cls.id, cls.course]),
+  );
+  // Periods each student already has in a course (no overlaps there).
+  const busy = new Map<string, [string, string][]>(); // key: student|course
+  const free = (student: any, cls: any) =>
+    !(busy.get(student.id + "|" + cls.course) ?? []).some(
+      ([sd, ed]) => sd <= cls.ed && cls.sd <= ed,
+    );
+  for (const cls of records.pastTurmas) {
+    const plan = planOf(records.courses.find((c: any) => c.id === cls.course));
+    const continued = (student: any) =>
+      student.turmas.some((id: string) => courseOf.get(id) === cls.course)
+        ? 0
+        : 1;
+    const picked = records.students
+      // Drop-outs left the centre: their record stays as it is.
+      .filter((student: any) => student.status !== "drop" && free(student, cls))
+      .sort(
+        (a: any, b: any) =>
+          continued(a) - continued(b) ||
+          hashCode(a.id + cls.id) - hashCode(b.id + cls.id),
+      )
+      .slice(0, cls.n || 0);
+    // The occupancy of the archived class: who completed it.
+    const dropsOne = picked.length > 6;
+    cls.n = picked.length - (dropsOne ? 1 : 0);
+    for (const [index, student] of picked.entries()) {
+      busy.set(student.id + "|" + cls.course, [
+        ...(busy.get(student.id + "|" + cls.course) ?? []),
+        [cls.sd, cls.ed],
+      ]);
+      enr[student.id] = [
+        ...(enr[student.id] ?? enrollmentsOf(student, {})),
+        // The last student of a larger class dropped out half way.
+        dropsOne && index === picked.length - 1
+          ? {
+              id: cls.id,
+              st: "dropped",
+              date: isoLabel(cls.sd),
+              reason: "Falta de disponibilidade",
+            }
+          : { id: cls.id, st: "active", since: cls.sd },
+      ];
+      const h = hashCode(student.id + cls.id);
+      const level = 8 + (h % 10);
+      const scores: Record<string, number> = {};
+      for (const component of planComponents(plan)) {
+        if (component.kind === "resit") continue;
+        const k = hashCode(component.key + student.id + cls.id);
+        scores[component.key] = Math.max(
+          0,
+          Math.min(
+            20,
+            level + (k % 7) - 2 + (component.kind === "exam" ? 1 : 0),
+          ),
+        );
+      }
+      if (plan.resit && scores.exam !== undefined && scores.exam < 10)
+        scores.resit = Math.min(20, scores.exam + 3 + (h % 4));
+      // A drop-out has only the grades of the start of the class.
+      if (dropsOne && index === picked.length - 1)
+        for (const key of Object.keys(scores).slice(1)) delete scores[key];
+      grades[cls.id + student.id] = { scores };
+    }
+  }
+  return { enr, grades };
+}
+
+function demoPayments(
+  records: any,
+  ops: Record<string, any> = {},
+): Record<string, true> {
   const paid: Record<string, true> = {};
   for (const student of records.students) {
-    const due = studentCharges(student, records, {})
+    const archived = new Set(records.pastTurmas.map((cls: any) => cls.id));
+    const due = studentCharges(student, records, ops)
       .filter(
         (charge) =>
           !isEnrolmentFeeKey(charge.k) &&
@@ -212,7 +297,10 @@ function demoPayments(records: any): Record<string, true> {
           (charge.dueIso ?? "") < REFERENCE_DATE,
       )
       .sort((a, b) => (a.dueIso ?? "").localeCompare(b.dueIso ?? ""));
-    const owed = student.status === "late" ? due.slice(-2) : [];
+    // The tuition of finished (archived) classes is paid; late students owe
+    // their last two months in the current classes.
+    const current = due.filter((charge) => !archived.has(charge.classId));
+    const owed = student.status === "late" ? current.slice(-2) : [];
     for (const charge of due) if (!owed.includes(charge)) paid[charge.k] = true;
   }
   return paid;
@@ -221,11 +309,17 @@ function demoPayments(records: any): Record<string, true> {
 export const createInitialData = (): ManagementData => {
   const { records, admin, finance } = createSeedData();
   const { expenses: _expenses, users: _users, ...current } = records;
+  const { enr, grades } = demoHistory(current);
   return {
     records: current,
     admin,
     finance,
-    operations: { rc: 1043, paid: demoPayments(current) },
+    operations: {
+      rc: 1043,
+      enr,
+      grades,
+      paid: demoPayments(current, { enr }),
+    },
   };
 };
 

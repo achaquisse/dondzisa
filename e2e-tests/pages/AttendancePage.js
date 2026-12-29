@@ -1,5 +1,6 @@
 const { I } = inject();
 
+/** Turmas → turma → Presenças: the register of one class session. */
 class AttendancePage {
   markAllPresent() {
     I.clickButtonExactly("Todos presentes");
@@ -25,12 +26,20 @@ class AttendancePage {
     I.click({ role: "button", name: `Ver assiduidade de ${student}` });
   }
 
-  selectClass(name, schedule) {
-    I.click({ role: "button", name: `${name} ${schedule}` });
+  /** Quick navigation: "Mudar de turma" lists the classes by course. */
+  selectClass(name, time) {
+    I.selectOptionContaining('role=combobox[name="Mudar de turma"]', `${name} · ${time}`);
   }
 
   async grabCounter(label) {
     return I.grabAttendanceCounter(label);
+  }
+
+  /** The student panel (from the class's student list): one session's mark. */
+  markSession(dateLabel, code) {
+    I.click({
+      pw: `[role=dialog] [role=group][aria-label="${dateLabel}"] >> role=button[name="${code}"s]`,
+    });
   }
 }
 

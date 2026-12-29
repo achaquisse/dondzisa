@@ -915,6 +915,16 @@ export function SettingsPage({ v }) {
                         {display(item.detail)}
                       </span>
                     ) : null}
+                    {"tests" in item ? (
+                      <span
+                        data-testid="course-plan"
+                        style={css(
+                          "flex-basis:100%;color:#6E6668;font-size:11px",
+                        )}
+                      >
+                        {display(item.tests)}
+                      </span>
+                    ) : null}
                     {"capacity" in item ? (
                       <span style={css("color:#6E6668")}>
                         {translateUi("Capacidade")}:{" "}
@@ -930,6 +940,16 @@ export function SettingsPage({ v }) {
                       >
                         {translateUi("Editar")}
                       </button>
+                      {"configureTests" in item ? (
+                        <button
+                          onClick={item.configureTests}
+                          style={css(
+                            "border:0;background:transparent;color:#D9123F;cursor:pointer;font:inherit",
+                          )}
+                        >
+                          {translateUi("Avaliações")}
+                        </button>
+                      ) : null}
                       {"canDelete" in item ? (
                         <button
                           onClick={() => v.deleteCatalogCourse(item.id)}

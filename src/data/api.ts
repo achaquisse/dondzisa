@@ -333,6 +333,8 @@ const screenCollections: Record<string, readonly string[]> = {
   // Turmas: classes with their students, attendance, grades and certificates.
   courses: [
     "students",
+    // Who is (or was) enrolled in each class, including finished ones.
+    "student-enrollments",
     "rooms",
     "class-cancellations",
     "attendance-marks",

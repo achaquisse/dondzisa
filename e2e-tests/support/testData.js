@@ -60,17 +60,28 @@ export const screens = {
   Painel: { path: "/dashboard", heading: "Bom dia" },
   Início: { path: "/dashboard", heading: "Bom dia" },
   Estudantes: { path: "/students", heading: "Estudantes" },
-  Turmas: { path: "/courses", heading: "Cursos e turmas" },
-  Avaliações: { path: "/grades", heading: "Avaliações e exames" },
-  Mensalidades: { path: "/payments", heading: "Mensalidades" },
-  Estudantes: { path: "/students", heading: "Estudantes" },
-  "Cursos e turmas": { path: "/courses", heading: "Cursos e turmas" },
-  Presenças: { path: "/attendance", heading: "Presenças" },
-  "Avaliações e exames": { path: "/grades", heading: "Avaliações e exames" },
+  // Attendance, grades and certificates are separators of each class.
+  Turmas: { path: "/courses", heading: "Turmas" },
+  "Cursos e turmas": { path: "/courses", heading: "Turmas" },
+  "As minhas turmas": { path: "/courses", heading: "As minhas turmas" },
   Mensalidades: { path: "/payments", heading: "Mensalidades" },
   Despesas: { path: "/expenses", heading: "Despesas" },
   Relatórios: { path: "/reports", heading: "Relatórios" },
   Definições: { path: "/settings", heading: "Definições" },
+};
+
+/** Demo classes opened directly by id (Turmas → turma). */
+export const demoClasses = {
+  "Inglês 1º Nível": "t1",
+  "Inglês 2º Nível": "t2",
+};
+
+/** Separators of a class page and their `view` URL parameter. */
+export const classTabs = {
+  Estudantes: "alunos",
+  Presenças: "presencas",
+  Avaliações: "avaliacoes",
+  Certificados: "certificados",
 };
 
 /**
@@ -88,10 +99,11 @@ export const flow = {
   },
   admin: "secretária",
   course: { name: "Programação Web", levels: "Nível único" },
-  assessments: [
-    { type: "Teste escrito", count: 3, weight: 40 },
-    { type: "Exame final", count: 1, weight: 60 },
-  ],
+  // Three written tests and the final exam, which weighs 60% of the final grade.
+  assessments: {
+    types: [{ name: "Teste escrito", count: 3 }],
+    examWeight: 60,
+  },
   room: { name: "Sala E2E", capacity: 10 },
   // Three months: from the first day of October to the last day of December.
   class: {

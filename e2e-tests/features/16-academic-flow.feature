@@ -43,13 +43,13 @@ Feature: Academic flow in a new centre
     Given "secretária" manages the new centre "Centro E2E"
     When I register the course "Programação Web" with the levels "Nível único"
     Then I should see the notification "Curso guardado"
-    And the course "Programação Web" should show "Sem plano de avaliação"
-    When I configure the assessment plan of "Programação Web":
-      | Tipo          | Quantidade | Peso |
-      | Teste escrito | 3          | 40   |
-      | Exame final   | 1          | 60   |
-    Then I should see the notification "Plano de avaliação actualizado"
-    And the course "Programação Web" should show "4 avaliações: Teste escrito 40% · Exame final 60%"
+    # Until the course sets its own plan it gets a default one.
+    And the course "Programação Web" should show "2 × Teste · 1 × Trabalho · exame final (50%) com recorrência"
+    When I configure the assessment plan of "Programação Web" with the exam weighing 60%:
+      | Tipo          | Quantidade |
+      | Teste escrito | 3          |
+    Then I should see the notification "Plano de avaliação de Programação Web guardado"
+    And the course "Programação Web" should show "3 × Teste escrito · exame final (60%) com recorrência"
     When I register the room "Sala E2E" with a capacity of 10 students
     Then the room "Sala E2E" should show "Capacidade: 10"
     When I create the class "Turma A" with:
@@ -129,55 +129,52 @@ Feature: Academic flow in a new centre
     And the attendance report should show "92,6% Assiduidade da turma"
     And the attendance report should show "Lúcia Teste 25 0 0 2 92,6%"
 
-  @known-defect @TC-FLOW-ACA-010
-  Scenario: The attendance screen shows the roster of the centre's class
-    # Without a class in the URL the app falls back to the demo class id "t1", so the
-    # first class of a new centre is shown with "0 estudantes" until it is clicked.
+  @TC-FLOW-ACA-010
+  Scenario: The attendance of a class shows its roster
     Given "secretária" manages the new centre "Centro E2E"
     And the course, the room and the class of the academic flow exist
     And the student of the academic flow is enrolled in its class
-    When I open the attendance screen
+    When I open the attendance of the class "Turma A"
     Then I should see "Lúcia Teste" in the attendance roster
 
   @TC-FLOW-ACA-011
   Scenario: Record the assessments and the exam and get the final grade
-    # final = 40% average of the assessments + 60% exam = 0.4 × 14 + 0.6 × 15 = 14.6
+    # final = 40% average of the written tests + 60% exam = 0.4 × 14 + 0.6 × 15 = 14.6
     Given "secretária" manages the new centre "Centro E2E"
     And the course, the room and the class of the academic flow exist
     And the student of the academic flow is enrolled in its class
     When I open the grades of the class "Turma A"
     And I enter the grades of "Lúcia Teste":
-      | Teste 1  | 12 |
-      | Teste 2  | 14 |
-      | Trabalho | 16 |
-      | Exame    | 15 |
+      | 1.º Teste escrito | 12 |
+      | 2.º Teste escrito | 14 |
+      | 3.º Teste escrito | 16 |
+      | Exame final       | 15 |
     Then the grade row of "Lúcia Teste" should show "14,6"
     And the grade row of "Lúcia Teste" should show "Aprovado"
-    When I click the button "Guardar notas"
-    Then I should see the notification "Notas guardadas"
     When my changes are saved
     And I reload the page
     Then the grade row of "Lúcia Teste" should show "14,6"
 
-  @known-defect @TC-FLOW-ACA-012
+  @TC-FLOW-ACA-012
   Scenario: A newly enrolled student has no grades yet
-    # New students get made-up continuous-assessment grades (10, 14, 13).
     Given "secretária" manages the new centre "Centro E2E"
     And the course, the room and the class of the academic flow exist
     And the student of the academic flow is enrolled in its class
     When I open the grades of the class "Turma A"
-    Then the "Teste 1" grade of "Lúcia Teste" should be empty
-    And the "Teste 2" grade of "Lúcia Teste" should be empty
-    And the "Trabalho" grade of "Lúcia Teste" should be empty
+    Then the "1.º Teste escrito" grade of "Lúcia Teste" should be empty
+    And the "3.º Teste escrito" grade of "Lúcia Teste" should be empty
+    And the "Exame final" grade of "Lúcia Teste" should be empty
+    And the grade row of "Lúcia Teste" should show "Em avaliação"
 
-  @known-defect @TC-FLOW-ACA-013
-  Scenario: The grade sheet follows the course assessment plan
-    # The columns are fixed (Teste 1, Teste 2, Trabalho, Exame) whatever the plan says.
+  @TC-FLOW-ACA-013
+  Scenario: The grade entry follows the course assessment plan
     Given "secretária" manages the new centre "Centro E2E"
     And the course, the room and the class of the academic flow exist
     And the student of the academic flow is enrolled in its class
     When I open the grades of the class "Turma A"
-    Then the grade sheet should show the columns "Teste escrito 1, Teste escrito 2, Teste escrito 3, Exame final"
+    Then the assessments offered should be "Teste escrito, Exame final, Exame de recorrência"
+    When I select the assessment "3.º Teste escrito"
+    Then I should see "Lúcia Teste" in the grade entry
 
   @TC-FLOW-ACA-014
   Scenario: Reports reflect the enrolment, the attendance and the grades
@@ -188,11 +185,10 @@ Feature: Academic flow in a new centre
     And I record the attendance of "Lúcia Teste" for every class session, absent on "2026-10-13, 2026-11-19"
     And I open the grades of the class "Turma A"
     And I enter the grades of "Lúcia Teste":
-      | Teste 1  | 12 |
-      | Teste 2  | 14 |
-      | Trabalho | 16 |
-      | Exame    | 15 |
-    And I click the button "Guardar notas"
+      | 1.º Teste escrito | 12 |
+      | 2.º Teste escrito | 14 |
+      | 3.º Teste escrito | 16 |
+      | Exame final       | 15 |
     And I open the report "Académico" from "2026-10" to "2026-12"
     Then the report should show "Presença média 92,6%"
     And the report should show "Presença por turma Turma A · 17:00 93%"

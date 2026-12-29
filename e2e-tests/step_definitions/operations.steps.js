@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-const { I, attendancePage, gradesPage, paymentsPage, expensesPage, searchPalette } = inject();
+const { I, attendancePage, gradesPage, coursesPage, paymentsPage, expensesPage, searchPalette } = inject();
 
 Then("I should see the dashboard cards:", (table) => {
   for (const [card] of table.parse().raw()) I.waitForText(card.trim(), 10, "main");
@@ -10,8 +10,56 @@ When("I click the dashboard card {string}", (card) => {
   I.click({ pw: `main >> text="${card}"` });
 });
 
-When("I select the class card {string} scheduled {string}", (name, schedule) => {
-  attendancePage.selectClass(name, schedule);
+// ---------------------------------------------------------------- class pages
+
+Given("I open the class {string} on the {string} tab", (name, tab) => {
+  coursesPage.openClass(name, tab);
+});
+
+When("I open the {string} tab of the class", (tab) => {
+  coursesPage.selectTab(tab);
+});
+
+When("I switch to the class {string} at {string}", (name, time) => {
+  attendancePage.selectClass(name, time);
+});
+
+When("I open the student {string} of the class", (student) => {
+  gradesPage.openStudent(student);
+});
+
+When("I open the {string} section of the student panel", (section) => {
+  I.click({ pw: `[role=dialog] .cw-seg >> role=button[name=/${section}/]` });
+});
+
+When("I mark the session {string} as {string} in the student panel", (date, mark) => {
+  attendancePage.markSession(date, mark);
+});
+
+When("I change the {string} grade to {string} in the student panel", (label, value) => {
+  gradesPage.fillStudentGrade(label, value);
+});
+
+Then("the student panel should show {string}", (text) => {
+  I.see(text, "[role=dialog]");
+});
+
+Then("I should see {string} in the grade entry", (student) => {
+  I.seeElement({ pw: `.cw-entry:has(strong:text-is("${student}")) input` });
+});
+
+When("I select the assessment {string}", (label) => {
+  gradesPage.selectAssessment(label);
+});
+
+Then("the assessments offered should be {string}", async (labels) => {
+  const offered = await I.grabAssessmentTypes();
+  const expected = labels.split(",").map((label) => label.trim());
+  assert.deepEqual(
+    offered.map((label) => expected.find((name) => label.startsWith(name)) ?? label),
+    expected,
+    `Assessments offered: ${offered.join(" | ")}`,
+  );
 });
 
 When("I mark {string} as {string}", (student, mark) => {
@@ -38,8 +86,8 @@ Then("the attendance counter {string} should be {int}", async (label, expected) 
   assert.equal(await attendancePage.grabCounter(label), expected);
 });
 
-When("I enter the grade {string} in {string} for {string}", (value, column, student) => {
-  gradesPage.enterGrade(student, column, value);
+When("I enter the grade {string} in {string} for {string}", (value, assessment, student) => {
+  gradesPage.enterGrade(student, assessment, value);
 });
 
 Then("the grade row of {string} should show {string}", async (student, text) => {
@@ -47,8 +95,12 @@ Then("the grade row of {string} should show {string}", async (student, text) => 
   assert.ok(row.includes(text), `Grade row of ${student} does not show "${text}": ${row}`);
 });
 
-Then("the {string} grade of {string} should not be {string}", async (column, student, value) => {
-  assert.notEqual(await gradesPage.grabGrade(student, column), value);
+Then("the {string} grade of {string} should not be {string}", async (assessment, student, value) => {
+  assert.notEqual(await gradesPage.grabGrade(student, assessment), value);
+});
+
+Then("the {string} grade of {string} should be {string}", async (assessment, student, value) => {
+  assert.equal(await gradesPage.grabGrade(student, assessment), value);
 });
 
 Then("the payments tab {string} should show {int}", (tab, count) => {

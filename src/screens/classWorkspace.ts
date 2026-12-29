@@ -25,7 +25,11 @@ import {
   longDateLabel,
   todayInMaputo,
 } from "../data/attendanceSessions.ts";
-import { attendanceKey, attendanceRate } from "../data/listViews.ts";
+import {
+  attendanceKey,
+  attendanceRate,
+  classRoster,
+} from "../data/listViews.ts";
 import { safeFileName } from "../data/reportExport.ts";
 import { attendanceView } from "./attendance.ts";
 import { certificateView } from "./certificates.ts";
@@ -63,25 +67,57 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
   const plan = planOf(course);
   const components = planComponents(plan);
   const cancelled = status === "cancel";
-  const canTeach = perms.teach && !cancelled;
+  const done = status === "done";
+  const locked = cancelled || done;
+  const lockLabel = cancelled ? "Turma anulada" : "Turma concluída";
+  const lockedNote = locked ? lockLabel + " · apenas consulta" : "";
+  const canTeach = perms.teach && !locked;
+  const canCertify = perms.teach && !cancelled;
   const tab: ClassTab = S.cwTab || "alunos";
   const today = todayInMaputo();
 
-  const students = D.students
-    .filter((x) => x.turmas.includes(cls.id) && x.status !== "drop")
-    .sort((a, b) => String(a.name).localeCompare(String(b.name), "pt"));
+  // Students from their enrolments. A finished or archived class keeps its
+  // record: who completed it, dropped out or was transferred out.
+  const finished = done || !D.turmas.includes(cls);
+  const roster = classRoster(
+    cls.id,
+    D.students,
+    { enr: S.enr },
+    finished || cancelled,
+  ).sort((a, b) =>
+    String(a.student.name).localeCompare(String(b.student.name), "pt"),
+  );
+  const students = roster.map((entry) => entry.student);
+  const stateOf = new Map(roster.map((e) => [e.student.id, e.state]));
+  const ROSTER_LABELS = {
+    dropped: ["Desistente", "#FFF0D9", "#8A4B00"],
+    transferred: ["Transferido", "#EEF0F4", "#4A5160"],
+  };
 
   // Grades ------------------------------------------------------------------
   const entryOf = (sid: string) => (S.grades || {})[cls.id + sid];
   const scoresOf = (sid: string): Scores =>
     readScores(entryOf(sid), (S.exam || {})[sid + cls.id]);
   const results = new Map<string, GradeResult>(
-    students.map((x) => [x.id, gradeResult(plan, scoresOf(x.id))]),
+    students.map((x) => {
+      const result = gradeResult(plan, scoresOf(x.id));
+      // Students who left the class get no certificate for it.
+      return [
+        x.id,
+        stateOf.get(x.id) === "active"
+          ? result
+          : { ...result, certifiable: false },
+      ];
+    }),
   );
+  // Results of the students still enrolled (not those who left the class).
+  const enrolledResults = students
+    .filter((x) => stateOf.get(x.id) === "active")
+    .map((x) => results.get(x.id)!);
   const noGrades = () =>
     this.say(
-      cancelled
-        ? "Turma anulada · as notas já não podem ser alteradas"
+      locked
+        ? lockLabel + " · as notas já não podem ser alteradas"
         : "Sem permissão para lançar notas nesta turma",
     );
   /** Saves (or, with "", removes) one grade; false when it is not valid. */
@@ -129,8 +165,8 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
     rate === null ? "—" : String(rate).replace(".", ",") + "%";
   const noMarks = () =>
     this.say(
-      cancelled
-        ? "Turma anulada · as presenças já não podem ser alteradas"
+      locked
+        ? lockLabel + " · as presenças já não podem ser alteradas"
         : "Sem permissão para marcar presenças nesta turma",
     );
   const setMark = (sid: string, date: string, mark: string | null) => {
@@ -145,6 +181,11 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
   };
 
   const chip = (sid: string) => {
+    const state = stateOf.get(sid);
+    if (state && state !== "active") {
+      const [label, bg, fg] = ROSTER_LABELS[state];
+      return { label, bg, fg };
+    }
     const result = results.get(sid)!;
     const [bg, fg] = STATUS_COLOURS[result.status];
     return { label: STATUS_LABELS[result.status], bg, fg };
@@ -185,9 +226,6 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
       attRep: null,
       pgs: { ...(S.pgs || {}), cws: { p: 0 }, att: { p: 0 } },
     });
-  const siblings = (byCourse.get(cls.course) || []).filter(
-    (t) => t.id !== cls.id,
-  );
 
   // Students tab ----------------------------------------------------------------
   const rowOf = (x) => {
@@ -202,10 +240,10 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
       chip: chip(x.id),
       certLabel: cert?.no
         ? "Nº " + cert.no
-        : result.certifiable
+        : result.certifiable && !cancelled
           ? "Disponível"
           : "—",
-      certOn: !!cert?.no || result.certifiable,
+      certOn: !!cert?.no || (result.certifiable && !cancelled),
       onOpen: () => openStudent(x.id),
       onCert: () => openCert(x.id),
       onProfile: () =>
@@ -396,17 +434,22 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
       ? "issued"
       : result.certifiable
         ? "ready"
-        : result.status === "failed"
-          ? "failed"
-          : "pending";
+        : stateOf.get(x.id) !== "active"
+          ? "left"
+          : result.status === "failed"
+            ? "failed"
+            : "pending";
     return {
       ...person(x),
       final: gradeLabel(result.final),
       state,
       label: {
         issued: "Emitido · Nº " + (cert?.no || ""),
-        ready: "Pronto a emitir",
+        ready: cancelled
+          ? "Aprovado · certificado não emitido"
+          : "Pronto a emitir",
         failed: "Reprovado · sem certificado",
+        left: chip(x.id).label + " · sem certificado",
         pending: "Falta: " + result.missing.slice(0, 3).join(", "),
       }[state],
       sub:
@@ -422,18 +465,20 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
             ? "e mais " + (result.missing.length - 3)
             : "",
       bg: {
+        left: "#F4F0F1",
         issued: "#E6F4EC",
         ready: "#E8EFFB",
         failed: "#FDECEF",
         pending: "#F4F0F1",
       }[state],
       fg: {
+        left: "#6E6668",
         issued: "#1E6B43",
         ready: "#1D4489",
         failed: "#B50F35",
         pending: "#6E6668",
       }[state],
-      canOpen: state === "issued" || state === "ready",
+      canOpen: state === "issued" || (state === "ready" && !cancelled),
       onOpen: () => openCert(x.id),
       onGrades: () => openStudent(x.id),
     };
@@ -514,7 +559,8 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
         };
       }),
       noSessions: !sessions.length,
-      canCert: result.certifiable || !!entryOf(stuX.id)?.cert?.no,
+      canCert:
+        (result.certifiable && !cancelled) || !!entryOf(stuX.id)?.cert?.no,
       onCert: () => this.setState({ certFor: stuX.id, cwStu: null }),
       onProfile: () =>
         this.setState({
@@ -536,14 +582,24 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
         student: certX,
         result: results.get(certX.id)!,
         entry: entryOf(certX.id),
-        perms: { ...perms, teach: canTeach },
+        perms: { ...perms, teach: canCertify },
+        locked: cancelled ? lockedNote : "",
       })
     : null;
 
   // Attendance tab ------------------------------------------------------------------
   const att =
     tab === "presencas"
-      ? attendanceView.call(this, { D, S, at: cls, canEdit: canTeach })
+      ? attendanceView.call(this, {
+          D,
+          S,
+          at: cls,
+          canEdit: canTeach,
+          students,
+          locked: locked
+            ? lockLabel + " · as presenças já não podem ser alteradas"
+            : "",
+        })
       : null;
 
   return {
@@ -597,22 +653,16 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
         : { id: cls.id, label: cls.name },
       onChange: (e) => switchTo(e.target.value),
     },
-    siblings: siblings.slice(0, 6).map((t) => ({
-      id: t.id,
-      label: t.name,
-      sub: [t.days, String(t.time || "").slice(0, 5)]
-        .filter(Boolean)
-        .join(" · "),
-      onClick: () => switchTo(t.id),
-    })),
-    canManage: perms.manage && !cancelled && D.turmas.includes(cls),
+    canManage: perms.manage && !locked && D.turmas.includes(cls),
     onEdit: edit,
     onCancel: cancel,
     readOnlyNote: cancelled
-      ? "Turma anulada · apenas consulta"
-      : !perms.teach
-        ? "Só o Gestor principal e o professor marcam presenças e lançam notas"
-        : "",
+      ? lockedNote
+      : done
+        ? "Turma concluída · notas e presenças apenas para consulta"
+        : !perms.teach
+          ? "Só o Gestor principal e o professor marcam presenças e lançam notas"
+          : "",
     tab,
     tabs: TABS.map(([id, label, icon]) => ({
       id,
@@ -636,8 +686,12 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
     empty: !students.length,
     emptyMsg: cancelled
       ? "Turma anulada"
-      : status === "done"
-        ? "Turma concluída · sem estudantes activos"
+      : finished
+        ? cls.n
+          ? "Turma concluída com " +
+            cls.n +
+            " estudantes · sem registos de inscrição individuais nesta turma"
+          : "Turma concluída · sem estudantes"
         : "Ainda sem estudantes inscritos",
     // students
     stuRows: stuPager.rows.map(rowOf),
@@ -662,11 +716,11 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
       ],
       [
         "Aprovados",
-        [...results.values()].filter((r) => r.status === "passed").length,
+        enrolledResults.filter((r) => r.status === "passed").length,
       ],
       [
         "Por avaliar",
-        [...results.values()].filter(
+        enrolledResults.filter(
           (r) => r.status !== "passed" && r.status !== "failed",
         ).length,
       ],
@@ -700,9 +754,9 @@ export function classWorkspaceView(this: Logic, ctx: Record<string, any>) {
       certCounts.issued +
       " emitidos · " +
       certCounts.ready +
-      " prontos a emitir · " +
+      (cancelled ? " aprovados sem certificado · " : " prontos a emitir · ") +
       certCounts.pending +
-      " com notas por lançar",
+      (locked ? " com notas em falta" : " com notas por lançar"),
     // dialogs
     student,
     certificate,

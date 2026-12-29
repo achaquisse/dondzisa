@@ -10,9 +10,6 @@ Feature: Home modules
     Then I should see the dashboard cards:
       | Estudantes   |
       | Mensalidades |
-      | Presenças    |
-      | Avaliações   |
-      | Certificados |
       | Turmas       |
       | Despesas     |
       | Relatórios   |

@@ -336,6 +336,16 @@ test("class students expose attendance and grade summaries", async () => {
   assert.equal((await call(`${C}/classes/t1/students?sort=bogus`)).status, 400);
 });
 
+test("a finished class lists its students from their enrolments", async () => {
+  const page = await (await call(`${C}/classes/p1/students?sort=+name`)).json();
+  const classes = await (await call(`${C}/classes`)).json();
+  const p1 = classes.items.find((item) => item.id === "p1");
+  assert.ok(page.total > 0, "the archived class keeps its students");
+  // Its occupancy counts who completed it; a drop-out stays on the record.
+  assert.equal(page.total, p1.enrolled_count + 1);
+  assert.ok(page.items.some((item) => item.final_score !== null));
+});
+
 test("items are created with POST, replaced with PUT or PATCH and deleted", async () => {
   const student = {
     name: "Nova Estudante",

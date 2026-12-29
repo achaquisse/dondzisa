@@ -7,10 +7,9 @@ Feature: Role-based access control
   @smoke @TC-RBAC-001
   Scenario: Teacher only sees academic menu entries
     Given I am signed in as "professor"
+    # Attendance, grades and certificates are in each class (Turmas).
     Then the sidebar menu should contain exactly:
       | Estudantes  |
-      | Presenças   |
-      | Avaliações  |
       | Turmas      |
 
   @TC-RBAC-002
@@ -41,8 +40,6 @@ Feature: Role-based access control
     Then the sidebar menu should contain exactly:
       | Estudantes   |
       | Mensalidades |
-      | Presenças    |
-      | Avaliações   |
       | Turmas       |
       | Despesas     |
       | Relatórios   |

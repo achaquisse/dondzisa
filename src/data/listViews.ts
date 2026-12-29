@@ -44,6 +44,32 @@ export function enrollmentsOf(student: any, ops: Operations): Enrollment[] {
   }));
 }
 
+export type RosterState = "active" | "dropped" | "transferred";
+
+/**
+ * The students of a class from their enrolments: those enrolled now and,
+ * with `history`, also those who dropped out or were transferred out (the
+ * record of a finished class). Annulled enrolments are left out.
+ */
+export function classRoster(
+  classId: string,
+  students: readonly any[],
+  ops: Operations,
+  history = false,
+): { student: any; state: RosterState }[] {
+  const roster: { student: any; state: RosterState }[] = [];
+  for (const student of students) {
+    const entries = enrollmentsOf(student, ops);
+    const own = entries.find((entry) => entry.id === classId);
+    if (own?.st === "active") roster.push({ student, state: "active" });
+    else if (!history) continue;
+    else if (own?.st === "dropped") roster.push({ student, state: "dropped" });
+    else if (entries.some((entry) => entry.fromId === classId))
+      roster.push({ student, state: "transferred" });
+  }
+  return roster;
+}
+
 /**
  * "drop" when the student has no active enrolment in a current class. When
  * `records` is given, enrolments in archived classes (finished courses) no
@@ -829,8 +855,18 @@ const MARK_RANK = "PFJA";
 const round = (value: number) => Math.round(value * 10) / 10;
 
 export function classStudents(context: ViewContext, classId: string) {
-  return (context.data.records.students as any[])
-    .filter((item) => item.turmas.includes(classId) && item.status !== "drop")
+  const cls = findClass(context, classId);
+  // A finished class (archived, or past its end) lists its whole record.
+  const finished =
+    !(context.data.records.turmas as any[]).includes(cls) ||
+    (cls?.ed ?? "") < REFERENCE_DATE;
+  return classRoster(
+    classId,
+    context.data.records.students as any[],
+    context.ops,
+    finished,
+  )
+    .map(({ student }) => student)
     .map((student) => {
       const grade = gradeSummary(
         findClass(context, classId),

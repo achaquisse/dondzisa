@@ -104,7 +104,11 @@ export function ClassAttendance({ a, v }) {
             <div className="att-card-title">{display(a.attTitle)}</div>
             <div className="att-card-sub">
               <Icon name="cloud_done" />
-              {translateUi("Cada marcação é guardada de imediato.")}
+              {translateUi(
+                a.attCanEdit
+                  ? "Cada marcação é guardada de imediato."
+                  : "Apenas consulta.",
+              )}
               {a.attUnmarked
                 ? " " + translateUi("{{n}} por marcar.", { n: a.attUnmarked })
                 : ""}
@@ -179,6 +183,7 @@ export function ClassAttendance({ a, v }) {
                   onClick={o.onClick}
                   title={o.title}
                   aria-pressed={o.on}
+                  disabled={!a.attCanEdit}
                   style={{ borderColor: o.bd, background: o.bg, color: o.fg }}
                 >
                   {display(o.s)}

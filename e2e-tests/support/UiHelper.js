@@ -188,28 +188,57 @@ class UiHelper extends Helper {
     await this.page.getByLabel(label).selectOption({ label: option });
   }
 
-  async fillGrade(student, column, value) {
-    const columns = { "Teste 1": 0, "Teste 2": 1, Trabalho: 2, Exame: 3 };
-    const input = this.gradeRow(student).locator("input").nth(columns[column]);
-    await input.fill(String(value));
-    await input.blur();
+  /**
+   * Turmas → turma → Avaliações: picks the assessment ("2.º Teste escrito",
+   * "Exame final", "Exame de recorrência") — its type, then which one.
+   */
+  async selectAssessment(label) {
+    const [, ordinal, type] = /^(?:(\d+\.º) )?(.+)$/.exec(label);
+    const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await this.page
+      .locator("button.cw-pick")
+      .filter({ hasText: new RegExp(`^(?:check_circle)?${escape(type)}`) })
+      .first()
+      .click();
+    if (ordinal)
+      await this.page
+        .locator("button.cw-pick-sm")
+        .filter({ hasText: new RegExp(`^(?:check_circle)?${escape(ordinal)}`) })
+        .first()
+        .click();
+    await this.page.locator(".att-card-title", { hasText: label }).first().waitFor();
   }
 
+  gradeInput(student, label) {
+    return this.page.getByRole("textbox", { name: `${label} de ${student}`, exact: true });
+  }
+
+  /** Enters one grade of `student` (saved when the field loses focus). */
+  async fillGrade(student, label, value) {
+    await this.selectAssessment(label);
+    const input = this.gradeInput(student, label);
+    await input.fill(String(value));
+    await input.press("Tab");
+  }
+
+  /** The grade entry row of `student`: result and final grade. */
   async grabGradeRowText(student) {
     return this.gradeRow(student).innerText();
   }
 
-  async grabGradeValue(student, column) {
-    const columns = { "Teste 1": 0, "Teste 2": 1, Trabalho: 2, Exame: 3 };
-    return this.gradeRow(student).locator("input").nth(columns[column]).inputValue();
+  async grabGradeValue(student, label) {
+    await this.selectAssessment(label);
+    return this.gradeInput(student, label).inputValue();
   }
 
   gradeRow(student) {
-    return this.page
-      .locator("main div")
-      .filter({ has: this.page.getByText(student, { exact: true }) })
-      .filter({ has: this.page.locator("input") })
-      .last();
+    return this.page.locator(".cw-entry").filter({ hasText: student }).first();
+  }
+
+  /** The labels of the assessments the grade entry offers (one per type). */
+  async grabAssessmentTypes() {
+    const labels = await this.page.locator("button.cw-pick:not(.cw-pick-sm)").allInnerTexts();
+    return labels.map((label) => label.replace(/^check_circle/, "").replace(/\s+/g, " ").trim());
   }
 
   async markAttendance(student, mark) {
@@ -260,11 +289,15 @@ class UiHelper extends Helper {
     }, fixed);
   }
 
-  /** Opens an app path in the centre currently selected (the `tenant` URL parameter). */
+  /**
+   * Opens an app path in the centre currently selected (the `tenant` URL
+   * parameter), on the same app (origin) as the current page.
+   */
   async openPath(path) {
     const current = this.page.url().startsWith("http") ? new URL(this.page.url()) : null;
     const tenant = current?.searchParams.get("tenant");
-    const target = new URL(path, this.helpers.Playwright.options.url);
+    // Stay on the app the page is on (the mock app, or the one with a stubbed backend).
+    const target = new URL(path, current?.origin || this.helpers.Playwright.options.url);
     if (tenant && !target.searchParams.has("tenant")) target.searchParams.set("tenant", tenant);
     await this.page.goto(target.href);
   }
@@ -304,8 +337,8 @@ class UiHelper extends Helper {
   }
 
   async openCourseTests(course) {
-    await this.catalogCard(course, "Configurar testes")
-      .getByRole("button", { name: "Configurar testes", exact: true })
+    await this.catalogCard(course, "Avaliações")
+      .getByRole("button", { name: "Avaliações", exact: true })
       .click();
   }
 
@@ -318,21 +351,28 @@ class UiHelper extends Helper {
     return this.catalogCard(name, button).innerText();
   }
 
-  /** rows: [{ type, count, weight }] — one line per test type in "Configurar testes". */
-  async fillAssessmentPlan(rows) {
-    const add = this.page.getByRole("button", { name: "add Adicionar tipo de teste" });
-    const panel = this.page
-      .locator("div")
-      .filter({ has: add })
-      .filter({ has: this.page.getByRole("button", { name: "Guardar plano" }) })
-      .last();
-    for (const [index, row] of rows.entries()) {
+  /**
+   * The course's assessment plan dialog: replaces its types with `types`
+   * ([{ name, count }]) and sets the weight of the exam (%).
+   */
+  async fillAssessmentPlan({ types, examWeight }) {
+    const dialog = this.page.getByRole("dialog").filter({ hasText: "Plano de avaliação" });
+    const remove = dialog.getByRole("button", { name: "Remover", exact: true });
+    while (await remove.count()) await remove.first().click();
+    const add = dialog.getByRole("button", { name: /Adicionar tipo de avaliação$/ });
+    for (const [index, type] of types.entries()) {
       await add.click();
-      await panel.locator("select").nth(index).selectOption({ label: row.type });
-      for (let count = 1; count < row.count; count++)
-        await panel.getByRole("button", { name: "add", exact: true }).nth(index).click();
-      await panel.getByRole("textbox").nth(index).fill(String(row.weight));
+      await dialog.getByRole("combobox", { name: "Nome do tipo de avaliação" }).nth(index).fill(type.name);
+      for (let count = 1; count < type.count; count++)
+        await dialog.getByRole("button", { name: "Mais", exact: true }).nth(index).click();
     }
+    if (examWeight !== undefined)
+      // A range input: set through the native setter so React sees the change.
+      await dialog.getByRole("slider").evaluate((input, value) => {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+        set.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }, String(examWeight));
   }
 
   /**
@@ -375,6 +415,8 @@ class UiHelper extends Helper {
   }
 
   async grabUnpaidFeeCount(student) {
+    // Wait for the student's fees to load before counting.
+    await this.feeRows(student).first().waitFor({ state: "visible" });
     return this.feeRows(student).getByRole("button", { name: "Pagar", exact: true }).count();
   }
 

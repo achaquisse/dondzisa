@@ -16,8 +16,6 @@ Feature: Navigation and deep links
       | item         |
       | Estudantes   |
       | Mensalidades |
-      | Presenças    |
-      | Avaliações   |
       | Turmas       |
       | Despesas     |
       | Relatórios   |

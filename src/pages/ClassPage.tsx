@@ -172,19 +172,6 @@ function Header({ cw }) {
             ) : null}
           </div>
         </div>
-        {cw.siblings.length ? (
-          <div className="cw-siblings">
-            <span>
-              {t("Outras turmas de {{course}}", { course: cw.course })}
-            </span>
-            {cw.siblings.map((s) => (
-              <button key={s.id} onClick={s.onClick} title={s.sub}>
-                {s.label}
-                <small>{s.sub}</small>
-              </button>
-            ))}
-          </div>
-        ) : null}
       </section>
       {cw.readOnlyNote ? (
         <div className="cw-note">

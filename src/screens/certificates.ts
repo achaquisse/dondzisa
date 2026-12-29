@@ -46,6 +46,7 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
   const { cls, course, student, entry } = ctx;
   const result: GradeResult = ctx.result;
   const perms = ctx.perms;
+  const locked: string = ctx.locked || "";
   const S = this.state;
   const cert = entry?.cert || null;
   const issued = !!cert?.no;
@@ -82,6 +83,10 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
     });
 
   const issue = () => {
+    if (locked) {
+      this.say(locked);
+      return;
+    }
     if (!perms.teach) {
       this.say("Só o Gestor principal e o professor emitem certificados");
       return;
@@ -153,6 +158,7 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
     const label = channel === "email" ? "email" : "WhatsApp";
     const send = this.props.sendReceipt;
     const to = targets(channel);
+    if (locked) return this.say(locked);
     if (!send) return this.say("Envio directo indisponível");
     if (!to.length)
       return this.say(
@@ -242,16 +248,18 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
       sent: !!to,
       detail: to
         ? "Enviado para " + to + " · " + sentLabel(at)
-        : !enabled
-          ? "Envio directo desactivado nas definições"
-          : !perms.send
-            ? "Envio directo pelo Gestor principal ou Secretaria"
-            : list.length
-              ? "Para " + list.join(", ")
-              : channel === "email"
-                ? "Sem email do estudante"
-                : "Sem número de WhatsApp válido",
-      canSend: issued && enabled && perms.send && list.length > 0,
+        : locked
+          ? locked
+          : !enabled
+            ? "Envio directo desactivado nas definições"
+            : !perms.send
+              ? "Envio directo pelo Gestor principal ou Secretaria"
+              : list.length
+                ? "Para " + list.join(", ")
+                : channel === "email"
+                  ? "Sem email do estudante"
+                  : "Sem número de WhatsApp válido",
+      canSend: !locked && issued && enabled && perms.send && list.length > 0,
       busy: !!S.rcBusy?.["cert:" + cert?.no + ":" + channel],
       actionLabel: to ? "Reenviar" : "Enviar",
       onSend: () => deliver(channel),
@@ -273,12 +281,14 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
     // A certificate issued before the grades changed and the student no
     // longer passes.
     stale: issued && !result.certifiable,
-    canIssue: !issued && result.certifiable && perms.teach,
+    canIssue: !locked && !issued && result.certifiable && perms.teach,
     issueHint: !result.certifiable
       ? "Faltam notas: " + (result.missing.join(", ") || "—")
-      : !perms.teach
-        ? "O certificado é emitido pelo Gestor principal ou pelo professor da turma."
-        : "Ao emitir é atribuído o número seguinte do ano.",
+      : locked
+        ? locked
+        : !perms.teach
+          ? "O certificado é emitido pelo Gestor principal ou pelo professor da turma."
+          : "Ao emitir é atribuído o número seguinte do ano.",
     deliveries: issued ? [delivery("email"), delivery("whatsapp")] : [],
     onIssue: issue,
     onPdf: download,

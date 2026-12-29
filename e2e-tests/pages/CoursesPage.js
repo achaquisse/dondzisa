@@ -1,3 +1,5 @@
+import { classTabs, demoClasses } from "../support/testData.js";
+
 const { I } = inject();
 
 const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -7,7 +9,32 @@ const DEFAULT_DAYS = ["Seg", "Ter", "Qua", "Qui", "Sex"];
 class CoursesPage {
   open() {
     I.openPath("/courses");
-    I.seeHeading("Cursos e turmas");
+    I.seeElement({ pw: 'h1:text-matches("^(Turmas|As minhas turmas)$")' });
+  }
+
+  /**
+   * Opens a class page (Turmas → turma) on one of its separators: demo
+   * classes by their id, others from the class list.
+   */
+  openClass(name, tab = "Estudantes") {
+    const view = classTabs[tab];
+    if (!view) throw new Error(`Unknown class separator "${tab}"`);
+    if (demoClasses[name]) {
+      I.openPath(`/courses/classes/${demoClasses[name]}?view=${view}`);
+    } else {
+      this.open();
+      I.click({ pw: `main [role=button]:has(div:text-is("${name}"))` });
+      I.waitInUrl("/courses/classes/", 10);
+      I.click({ pw: `role=tab[name=/${tab}/]` });
+    }
+    // "Estudantes" is the default separator: the URL leaves it out.
+    if (view !== "alunos") I.waitInUrl(`view=${view}`, 10);
+    I.seeElement({ pw: `h1:text-is("${name}")` });
+  }
+
+  selectTab(tab) {
+    I.click({ pw: `role=tab[name=/${tab}/]` });
+    if (classTabs[tab] !== "alunos") I.waitInUrl(`view=${classTabs[tab]}`, 10);
   }
 
   /** days: "Ter · Qui"; dates: YYYY-MM-DD. */

@@ -21,11 +21,12 @@ import type { Logic } from "../logic.ts";
  * (Gestor principal and Professor, in classes that were not cancelled).
  */
 export function attendanceView(this: Logic, ctx: Record<string, any>) {
-  const { D, S, at, canEdit } = ctx;
+  const { D, S, at, canEdit, locked } = ctx;
 
-  const attStu = D.students.filter(
-    (x) => x.turmas.includes(at.id) && x.status !== "drop",
-  );
+  // The class page passes its students (from their enrolments).
+  const attStu =
+    ctx.students ||
+    D.students.filter((x) => x.turmas.includes(at.id) && x.status !== "drop");
   const attToday = todayInMaputo();
   const attDate = isIsoDate(S.attDate)
     ? S.attDate
@@ -35,7 +36,7 @@ export function attendanceView(this: Logic, ctx: Record<string, any>) {
   const getAtt = (x) => S.att?.[attKey(x.id)] ?? null;
   const AO = ATTENDANCE_OPTIONS;
   const readOnly = () =>
-    this.say("Sem permissão para marcar presenças nesta turma");
+    this.say(locked || "Sem permissão para marcar presenças nesta turma");
   const setMark = (studentId, status) =>
     !canEdit
       ? readOnly()
@@ -133,7 +134,7 @@ export function attendanceView(this: Logic, ctx: Record<string, any>) {
       (attSessionNo ? " · Aula nº " + attSessionNo : " · Sem aula neste dia"),
     attDateV: attDate,
     attDateMin: at.sd || "",
-    attDateMax: attToday,
+    attDateMax: at.ed && at.ed < attToday ? at.ed : attToday,
     attIsToday: attDate === defaultSessionDate(at, attToday),
     attPrevOk: !!attPrev,
     attNextOk: !!attNext,

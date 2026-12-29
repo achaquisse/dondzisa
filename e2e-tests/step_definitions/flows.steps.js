@@ -123,17 +123,13 @@ Then("the course form should have the field {string}", (label) => {
   I.seeElement({ pw: `role=dialog[name="Registar curso"] >> text="${label}"` });
 });
 
-When("I configure the assessment plan of {string}:", (course, table) => {
-  const rows = rowsOf(table).map((row) => ({
-    type: row.Tipo,
-    count: Number(row.Quantidade),
-    weight: Number(row.Peso),
-  }));
-  settingsPage.configureAssessmentPlan(course, rows);
+When("I configure the assessment plan of {string} with the exam weighing {int}%:", (course, weight, table) => {
+  const types = rowsOf(table).map((row) => ({ name: row.Tipo, count: Number(row.Quantidade) }));
+  settingsPage.configureAssessmentPlan(course, { types, examWeight: weight });
 });
 
 Then("the course {string} should show {string}", async (name, text) => {
-  const card = await I.grabCatalogCardText(name, "Configurar testes");
+  const card = await I.grabCatalogCardText(name, "Avaliações");
   assert.ok(card.replace(/\s+/g, " ").includes(text), `Course card of ${name} does not show "${text}": ${card}`);
 });
 
@@ -172,7 +168,7 @@ function createFlowCatalogue() {
   settingsPage.openCatalog();
   settingsPage.registerCourse(flow.course.name, flow.course.levels);
   settingsPage.configureAssessmentPlan(flow.course.name, flow.assessments);
-  I.seeToast("Plano de avaliação actualizado");
+  I.seeToast(`Plano de avaliação de ${flow.course.name} guardado`);
   settingsPage.registerRoom(flow.room.name, flow.room.capacity);
   I.waitForSaved();
   coursesPage.createClass(flow.class);
@@ -231,8 +227,9 @@ When("I open the fees of {string}", (student) => {
 });
 
 Then("the monthly fees of {string} should be {string}", async (student, expected) => {
+  // The list is ordered by status (fees to pay first): compare the months only.
   const fees = await I.grabFeeDescriptions(student);
-  assert.deepEqual(fees, list(expected), `Monthly fees of ${student}`);
+  assert.deepEqual([...fees].sort(), [...list(expected)].sort(), `Monthly fees of ${student}`);
 });
 
 Then("{string} should have {int} monthly fee(s) to pay", async (student, count) => {
@@ -262,16 +259,8 @@ Then("every monthly fee of {string} should be paid", async (student) => {
 
 // ---------------------------------------------------------------- attendance
 
-When("I open the attendance screen", () => {
-  I.openPath("/attendance");
-  I.seeHeading("Presenças");
-});
-
 When("I open the attendance of the class {string}", (name) => {
-  I.openPath("/attendance");
-  I.seeHeading("Presenças");
-  // Without a class in the URL the screen does not load the roster (known defect), so pick it.
-  I.clickButtonMatching(`^${name} `);
+  coursesPage.openClass(name, "Presenças");
 });
 
 When("I record the attendance of {string} for every class session, absent on {string}", async (student, dates) => {
@@ -303,26 +292,15 @@ Then("the attendance report should show {string}", (text) => {
 // ---------------------------------------------------------------- grades
 
 When("I open the grades of the class {string}", (name) => {
-  I.openPath("/grades");
-  I.seeHeading("Avaliações e exames");
-  I.clickButtonMatching(`^${name} `);
-});
-
-When("I open the grades screen", () => {
-  I.openPath("/grades");
-  I.seeHeading("Avaliações e exames");
+  coursesPage.openClass(name, "Avaliações");
 });
 
 When("I enter the grades of {string}:", (student, table) => {
-  for (const [column, value] of table.parse().raw()) I.fillGrade(student, column.trim(), value.trim());
+  for (const [assessment, value] of table.parse().raw()) I.fillGrade(student, assessment.trim(), value.trim());
 });
 
-Then("the {string} grade of {string} should be empty", async (column, student) => {
-  assert.equal(await I.grabGradeValue(student, column), "");
-});
-
-Then("the grade sheet should show the columns {string}", (columns) => {
-  for (const column of list(columns)) I.see(column, "main");
+Then("the {string} grade of {string} should be empty", async (assessment, student) => {
+  assert.equal(await I.grabGradeValue(student, assessment), "");
 });
 
 // ---------------------------------------------------------------- reports

@@ -66,10 +66,11 @@ class SettingsPage {
     I.seeToast("Curso guardado");
   }
 
-  configureAssessmentPlan(course, rows) {
+  /** plan: { types: [{ name, count }], examWeight } */
+  configureAssessmentPlan(course, plan) {
     I.openCourseTests(course);
-    I.waitForText("aplica-se a todas as turmas do curso", 5);
-    I.fillAssessmentPlan(rows);
+    I.waitForText("Igual para todas as turmas do curso", 5);
+    I.fillAssessmentPlan(plan);
     I.clickButtonExactly("Guardar plano");
   }
 

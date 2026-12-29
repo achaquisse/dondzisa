@@ -20,8 +20,6 @@ Feature: Mobile layout
     Then the sidebar menu should contain exactly:
       | Estudantes   |
       | Mensalidades |
-      | Presenças    |
-      | Avaliações   |
       | Turmas       |
       | Despesas     |
       | Relatórios   |
