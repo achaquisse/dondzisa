@@ -17,17 +17,21 @@ import type {
   WireData,
   WireItem,
 } from "./resources.ts";
+import { academicHistory } from "./academicHistory.ts";
 import {
+  attendanceHistory,
   LIST_VIEWS,
-  REFERENCE_DATE,
   enrollmentsOf,
   hashCode,
+  inventDemoReceipts,
   runListView,
   studentCharges,
 } from "./listViews.ts";
 import { isEnrolmentFeeKey } from "./enrolmentYears.ts";
 import { planComponents, planOf } from "./assessment.ts";
 import { isoLabel } from "./tuition.ts";
+import { dayOfMonth, monthsOf } from "./periods.ts";
+import { currentMonth, DEMO_TODAY, fixToday, shiftMonth } from "./today.ts";
 import type { ListQuery, ListView } from "./listViews.ts";
 import { buildPage, parseListRequest } from "./listQuery.ts";
 import { resolveAssociation } from "../auth/association.ts";
@@ -40,6 +44,7 @@ import {
 } from "./insights.ts";
 import type { ReportId } from "./insights.ts";
 import { sha256Hex } from "./sha256.ts";
+import { invitationSetupError } from "./invitationEmail.ts";
 import { scanDocument } from "./documentScan.ts";
 import {
   channelSettingsError,
@@ -88,6 +93,12 @@ export type MockResponse = {
 export type TenantStore = {
   organisation: WireData;
   centres: Record<string, WireData>;
+  /** The centre each user (by id) was last in. */
+  lastCentres?: Record<string, string>;
+  /** By centre: the user (id) who accepted each invitation (id). */
+  acceptedInvitations?: Record<string, Record<string, string>>;
+  /** By centre: the last month each recurring expense (id) was handled in. */
+  recurringMonths?: Record<string, Record<string, string>>;
 };
 
 type Problem = {
@@ -97,6 +108,10 @@ type Problem = {
   detail?: string;
   [extension: string]: unknown;
 };
+
+// The demonstration data describes one day, whatever the real date is.
+fixToday(DEMO_TODAY);
+inventDemoReceipts();
 
 const PROBLEM_BASE = "/problems/";
 
@@ -294,7 +309,7 @@ function demoPayments(
         (charge) =>
           !isEnrolmentFeeKey(charge.k) &&
           charge.st === "late" &&
-          (charge.dueIso ?? "") < REFERENCE_DATE,
+          (charge.dueIso ?? "") < DEMO_TODAY,
       )
       .sort((a, b) => (a.dueIso ?? "").localeCompare(b.dueIso ?? ""));
     // The tuition of finished (archived) classes is paid; late students owe
@@ -514,15 +529,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
               ) &&
               ["gestor", "secretaria", "professor"].includes(
                 String(item.role_id),
-              ) &&
-              // A Gestor principal invitation lapses once the centre has one.
-              (item.role_id !== "gestor" ||
-                !users.some(
-                  (other) =>
-                    String(other.email).toLowerCase() !== email &&
-                    (other.centre_roles as Record<string, string>)?.[centre] ===
-                      "gestor",
-                )),
+              ),
           )
           .map((item) => ({ centre, item })),
     );
@@ -540,27 +547,23 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       const roles = {
         ...((user.centre_roles as Record<string, string>) ?? {}),
       };
-      for (const { centre } of invitations) {
-        const invitation = invitations.find(
-          (entry) => entry.centre === centre,
-        )!;
-        if (!roles[centre]) roles[centre] = String(invitation.item.role_id);
-        write(
-          centre,
-          "user-invitations",
-          store.centres[centre]["user-invitations"].filter(
-            (item) =>
-              !invitations.some(
-                (entry) => entry.centre === centre && entry.item.id === item.id,
-              ),
-          ),
-        );
-      }
+      for (const { centre, item } of invitations)
+        if (!roles[centre]) roles[centre] = String(item.role_id);
       user.centre_roles = roles;
       write(null, "users", [
         ...users.filter((item) => item.id !== user!.id),
         user,
       ]);
+      for (const { centre, item: invitation } of invitations) {
+        write(
+          centre,
+          "user-invitations",
+          store.centres[centre]["user-invitations"].filter(
+            (item) => item.id !== invitation.id,
+          ),
+        );
+        settleInvitation(centre, invitation);
+      }
     }
     if (
       user &&
@@ -570,16 +573,6 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       user.picture !== profile.picture
     ) {
       user.picture = profile.picture;
-      write(
-        null,
-        "users",
-        store.organisation.users.map((item) =>
-          item.id === user!.id ? user! : item,
-        ),
-      );
-    }
-    if (user && user.status === "active" && user.last_seen_label !== "Agora") {
-      user.last_seen_label = "Agora";
       write(
         null,
         "users",
@@ -668,6 +661,66 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       },
       ...signIns,
     ]);
+    write(
+      null,
+      "users",
+      store.organisation.users.map((item) =>
+        item.id === user.id
+          ? { ...item, last_login_at: isoSeconds(now) }
+          : item,
+      ),
+    );
+  };
+
+  /**
+   * The classes of an invitation that is gone: they go to the account that
+   * accepted it, or are left without a teacher when it was withdrawn.
+   */
+  const settleInvitation = (centre: string, invitation: WireItem) => {
+    const email = String(invitation.email).toLowerCase();
+    const member = store.organisation.users.find(
+      (user) =>
+        String(user.email).toLowerCase() === email &&
+        ["gestor", "professor"].includes(rolesOf(user)[centre]),
+    );
+    if (member)
+      store.acceptedInvitations = {
+        ...store.acceptedInvitations,
+        [centre]: {
+          ...store.acceptedInvitations?.[centre],
+          [invitation.id]: member.id,
+        },
+      };
+    write(
+      centre,
+      "classes",
+      store.centres[centre].classes.map((item) =>
+        item.teacher_id !== invitation.id
+          ? item
+          : member
+            ? withTeacher(centre, item)
+            : { ...item, teacher_id: "", teacher_name: "Sem professor" },
+      ),
+    );
+  };
+
+  /**
+   * A browser that loaded the centre before an invitation was accepted still
+   * knows the teacher by the invitation's id.
+   */
+  const withTeacher = (centre: string, item: WireItem): WireItem => {
+    const accepted =
+      store.acceptedInvitations?.[centre]?.[String(item.teacher_id)];
+    const member = store.organisation.users.find(
+      (user) => user.id === accepted,
+    );
+    return member
+      ? {
+          ...item,
+          teacher_id: member.id,
+          teacher_name: String(member.name || member.email),
+        }
+      : item;
   };
 
   const recordAudit = (
@@ -837,6 +890,66 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
     return prefix + next;
   };
 
+  /**
+   * Registers the recurring expenses still missing up to this month, as the
+   * database does (generate_recurring_expenses).
+   */
+  const registerRecurring = (centre: string) => {
+    const month = currentMonth();
+    const handled = { ...store.recurringMonths?.[centre] };
+    const before = JSON.stringify(handled);
+    const expenses = store.centres[centre].expenses ?? [];
+    const due = (store.centres[centre]["recurring-expenses"] ?? []).filter(
+      (item) => (handled[item.id] ?? "") < month,
+    );
+    for (const item of due) {
+      const until = handled[item.id];
+      if (!item.active) {
+        // Paused: resuming it registers the month it is resumed in.
+        const previous = shiftMonth(month, -1);
+        handled[item.id] = until && until > previous ? until : previous;
+        continue;
+      }
+      const registered = expenses
+        .filter((entry) => entry.recurring_expense_id === item.id)
+        .map((entry) => String(entry.due_date).slice(0, 7))
+        .sort();
+      // It starts with the expense registered together with it.
+      if (!registered.length && !until) continue;
+      const from = [
+        registered[0] ?? "",
+        until ? shiftMonth(until, 1) : "",
+        shiftMonth(month, -11),
+      ].sort()[2];
+      for (const missing of monthsOf({ from, to: month }))
+        if (!registered.includes(missing))
+          write(centre, "expenses", [
+            ...store.centres[centre].expenses,
+            {
+              id: generateId(findCollection("expenses")!),
+              title: item.title,
+              category: item.category,
+              supplier: item.supplier,
+              amount: item.amount,
+              due_date: dayOfMonth(missing, item.day_of_month),
+              paid_date: null,
+              payment_method: "",
+              reference: "",
+              recurring_expense_id: item.id,
+              status: "expected",
+              reason: "",
+              note: "",
+              notes: "",
+              documents: [],
+            },
+          ]);
+      handled[item.id] = month;
+    }
+    if (JSON.stringify(handled) === before) return;
+    store.recurringMonths = { ...store.recurringMonths, [centre]: handled };
+    save();
+  };
+
   /** Server-maintained centre counter (clients may lack write access to centres). */
   const adjustStudentCount = (centre: string | null, delta: number) => {
     if (centre === null) return;
@@ -859,14 +972,33 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
     }
   };
 
-  const withOwner = (
+  /** The item as the database keeps it, with the fields it writes itself. */
+  const asStored = (
     collection: Collection,
     centre: string | null,
     item: WireItem,
-  ): WireItem =>
-    collection.centreField && centre !== null
+    previous?: WireItem,
+  ): WireItem => {
+    if (collection.name === "users") {
+      const { last_login_at: _sent, ...rest } = item;
+      return previous?.last_login_at
+        ? { ...rest, last_login_at: previous.last_login_at }
+        : rest;
+    }
+    if (centre === null) return item;
+    if (collection.name === "classes") return withTeacher(centre, item);
+    if (collection.name === "user-invitations") {
+      const { emailed_at: _emailed, ...rest } = item;
+      return {
+        ...rest,
+        centre_id: centre,
+        ...(previous?.emailed_at ? { emailed_at: previous.emailed_at } : {}),
+      };
+    }
+    return collection.centreField
       ? { ...item, [collection.centreField]: centre }
       : item;
+  };
 
   const createItem = (
     request: MockRequest,
@@ -898,7 +1030,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
           detail: `An item with id "${id}" already exists. Use PUT or PATCH to replace it.`,
         });
     }
-    const item = withOwner(collection, centre, { ...body, id } as WireItem);
+    const item = asStored(collection, centre, { ...body, id } as WireItem);
     write(
       centre,
       collection.name,
@@ -935,10 +1067,12 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       : parsed.body;
     const invalid = validateItem(collection, id, candidate);
     if (invalid) return badRequest(flowId, invalid);
-    const item = withOwner(collection, centre, {
-      ...(candidate as object),
-      id,
-    } as WireItem);
+    const item = asStored(
+      collection,
+      centre,
+      { ...(candidate as object), id } as WireItem,
+      items[index],
+    );
     write(
       centre,
       collection.name,
@@ -965,19 +1099,49 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       })),
     );
 
+  /** Emails an invitation as the send-invitation Edge Function does. */
+  const emailInvitation = (flowId: string, centre: string, id: string) => {
+    const invitations = store.centres[centre]["user-invitations"] ?? [];
+    const invitation = invitations.find((item) => item.id === id)!;
+    const settings = (store.centres[centre]["centre-settings"] ?? []).find(
+      (item) => item.id === "default",
+    );
+    const notReady = invitationSetupError(
+      settings?.receipt_email_from,
+      !!credentials.get(centre)?.resend.configured,
+    );
+    if (notReady)
+      return problem(flowId, {
+        title: "Email not configured",
+        status: 409,
+        detail: notReady,
+      });
+    const sentAt = isoSeconds(Date.now());
+    store.centres[centre]["user-invitations"] = invitations.map((item) =>
+      item.id === id ? { ...item, emailed_at: sentAt } : item,
+    );
+    save();
+    return respond(flowId, 201, {
+      status: "sent",
+      to: String(invitation.email),
+      sent_at: sentAt,
+    });
+  };
+
   const rolesOf = (item: WireItem | undefined) =>
     ((item?.centre_roles ?? {}) as Record<string, string>) || {};
 
   /**
-   * Rules the database enforces with triggers: one Gestor principal per
-   * centre, granted or taken away only by platform administrators.
+   * Rules the database enforces with triggers: only platform administrators
+   * grant or take away the Gestor principal role, or change the email or the
+   * status of someone who holds it.
    */
   const accessViolation = (
     request: MockRequest,
     collection: Collection,
     centre: string | null,
     id: string | undefined,
-    admin: boolean,
+    self: AuthUser,
   ): Problem | null => {
     const method = request.method.toUpperCase();
     const parsed = method === "DELETE" ? { body: {} } : parseBody(request);
@@ -989,34 +1153,20 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       status: 403,
       detail,
     });
-    const conflict = (target: string): Problem => ({
-      title: "Conflict",
-      status: 409,
-      detail: `O centro ${target} já tem um Gestor principal.`,
-    });
     if (collection.name === "user-invitations") {
-      const existing =
-        id === undefined
-          ? undefined
-          : bucket(centre)["user-invitations"].find((item) => item.id === id);
-      const role = method === "DELETE" ? existing?.role_id : body.role_id;
-      if (role !== "gestor" || method === "DELETE") return null;
-      if (!admin)
-        return forbidden(
-          "Only platform administrators invite the Gestor principal.",
-        );
-      const taken =
-        store.organisation.users.some(
-          (user) => rolesOf(user)[centre!] === "gestor",
-        ) ||
-        bucket(centre)["user-invitations"].some(
-          (item) => item.role_id === "gestor" && item.id !== id,
-        );
-      return taken ? conflict(centre!) : null;
+      const existing = bucket(centre)["user-invitations"].find(
+        (item) => item.id === id,
+      );
+      return body.role_id === "gestor" || existing?.role_id === "gestor"
+        ? forbidden(
+            "Only platform administrators invite the Gestores principais.",
+          )
+        : null;
     }
-    const users = store.organisation.users;
     const before =
-      id === undefined ? undefined : users.find((u) => u.id === id);
+      id === undefined
+        ? undefined
+        : store.organisation.users.find((user) => user.id === id);
     const after: Record<string, string> =
       method === "DELETE"
         ? {}
@@ -1027,81 +1177,87 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
     for (const slug of new Set([
       ...Object.keys(previous),
       ...Object.keys(after),
-    ])) {
-      if (previous[slug] === after[slug]) continue;
-      if (!admin && (previous[slug] === "gestor" || after[slug] === "gestor"))
-        return forbidden(
-          `Only platform administrators choose the Gestor principal of centre ${slug}.`,
-        );
+    ]))
       if (
-        after[slug] === "gestor" &&
-        users.some((user) => user.id !== id && rolesOf(user)[slug] === "gestor")
+        previous[slug] !== after[slug] &&
+        (previous[slug] === "gestor" || after[slug] === "gestor")
       )
-        return conflict(slug);
-    }
+        return forbidden(
+          `Only platform administrators choose the Gestores principais of centre ${slug}.`,
+        );
+    const changed = (key: "email" | "status") =>
+      (method === "PUT" || body[key] !== undefined) &&
+      String(body[key] ?? "").toLowerCase() !==
+        String(before?.[key] ?? "").toLowerCase();
+    if (
+      before &&
+      before.id !== self.id &&
+      Object.values(previous).includes("gestor") &&
+      (changed("email") || changed("status"))
+    )
+      return forbidden(
+        "Only platform administrators change the email or status of a Gestor principal.",
+      );
     return null;
   };
 
-  const setCentreManager = (
+  /**
+   * Makes `managers` the Gestores principais of a centre. Those no longer
+   * listed stay as Secretaria; people without an account get an invitation.
+   */
+  const setCentreManagers = (
     centre: string,
-    manager: ManagerRequest,
+    managers: ManagerRequest[],
     by: string,
   ) => {
+    const emailOf = (item: WireItem) => String(item.email).toLowerCase();
+    const listed = new Set(managers.map((manager) => manager.email));
     const users = store.organisation.users;
-    const current = users.find((user) => rolesOf(user)[centre] === "gestor");
-    if (current && String(current.email).toLowerCase() === manager.email) {
-      write(
-        centre,
-        "user-invitations",
-        store.centres[centre]["user-invitations"].filter(
-          (item) => item.role_id !== "gestor",
-        ),
-      );
-      return;
-    }
-    const member = users.find(
-      (user) => String(user.email).toLowerCase() === manager.email,
-    );
+    const accounts = new Set(users.map(emailOf));
     write(
       null,
       "users",
       users.map((user) => {
-        if (user === current)
-          return {
-            ...user,
-            centre_roles: { ...rolesOf(user), [centre]: "secretaria" },
-          };
-        if (user === member)
-          return {
-            ...user,
-            centre_roles: { ...rolesOf(user), [centre]: "gestor" },
-          };
-        return user;
+        const role = rolesOf(user)[centre];
+        const next = listed.has(emailOf(user))
+          ? "gestor"
+          : role === "gestor"
+            ? "secretaria"
+            : role;
+        return next === role
+          ? user
+          : { ...user, centre_roles: { ...rolesOf(user), [centre]: next } };
       }),
     );
-    const invitations = store.centres[centre]["user-invitations"].filter(
-      (item) =>
-        item.role_id !== "gestor" &&
-        String(item.email).toLowerCase() !== manager.email,
-    );
-    write(
-      centre,
-      "user-invitations",
-      member
-        ? invitations
-        : [
-            {
+    const invitations = store.centres[centre]["user-invitations"];
+    const pending = (email: string) =>
+      invitations.find(
+        (item) => item.role_id === "gestor" && emailOf(item) === email,
+      );
+    write(centre, "user-invitations", [
+      ...managers
+        .filter((manager) => !accounts.has(manager.email))
+        .map(
+          (manager) =>
+            pending(manager.email) ?? {
               id: generateId(findCollection("user-invitations")!),
               email: manager.email,
               name: manager.name,
               role_id: "gestor",
               centre_id: centre,
-              sent_label: new Date().toLocaleDateString("pt-PT"),
+              sent_at: isoSeconds(Date.now()),
               invited_by_name: by,
             },
-            ...invitations,
-          ],
+        ),
+      ...invitations.filter(
+        (item) => item.role_id !== "gestor" && !listed.has(emailOf(item)),
+      ),
+    ]);
+    const kept = new Set(
+      store.centres[centre]["user-invitations"].map((item) => item.id),
     );
+    for (const invitation of invitations)
+      if (!kept.has(invitation.id)) settleInvitation(centre, invitation);
   };
 
   const adminCentreList = () =>
@@ -1190,6 +1346,18 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         before,
         store.organisation.centres.find((item) => item.id === centre),
       );
+    if (
+      name === "centres" &&
+      segments.length === 6 &&
+      segments[3] === "invitations" &&
+      segments[5] === "email"
+    ) {
+      const pending = store.centres[id]?.["user-invitations"] ?? [];
+      if (!pending.some((item) => item.id === segments[4]))
+        return notFound(flowId, url);
+      if (method !== "POST") return notAllowed("POST");
+      return emailInvitation(flowId, id, segments[4]);
+    }
     // Direct delivery of a centre's receipts: senders and credentials.
     if (name === "centres" && segments[3] === "receipt-delivery") {
       if (!store.centres[id]) return notFound(flowId, url);
@@ -1276,7 +1444,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         ...store.organisation.centres,
         { ...split.centre, id: centreId } as WireItem,
       ]);
-      setCentreManager(centreId, split.manager!, user.name);
+      setCentreManagers(centreId, split.managers!, user.name);
       auditCentre(centreId);
       return respond(
         flowId,
@@ -1301,7 +1469,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
           item.id === id ? ({ ...split.centre, id } as WireItem) : item,
         ),
       );
-      if (split.manager) setCentreManager(id, split.manager, user.name);
+      if (split.managers) setCentreManagers(id, split.managers, user.name);
       auditCentre(id, before);
       return respond(
         flowId,
@@ -1385,6 +1553,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
     }
 
     const isSelf = segments.length === 2 && segments.join("/") === "users/self";
+    const isLastCentre = segments.join("/") === "users/self/last-centre";
     const scoped = segments[0] === "centres" && segments.length >= 3;
     const centre = scoped ? segments[1] : null;
     const rest = scoped ? segments.slice(2) : segments;
@@ -1393,6 +1562,11 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       rest.length === 3 &&
       rest[0] === "classes" &&
       rest[2] === "students";
+    const isStudentHistory =
+      scoped &&
+      rest.length === 3 &&
+      rest[0] === "students" &&
+      (rest[2] === "attendance-history" || rest[2] === "academic-history");
     const readOnly =
       scoped && rest.length <= 2 && DERIVED_COLLECTIONS.includes(rest[0]);
     const isDashboard = scoped && rest.length === 1 && rest[0] === "dashboard";
@@ -1400,6 +1574,11 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
     const isScan = scoped && rest.length === 1 && rest[0] === "document-scans";
     const isDelivery =
       scoped && rest.length === 1 && rest[0] === "receipt-deliveries";
+    const isInvitationEmail =
+      scoped &&
+      rest.length === 3 &&
+      rest[0] === "user-invitations" &&
+      rest[2] === "email";
     const isCredentials =
       scoped &&
       rest[0] === "messaging-credentials" &&
@@ -1415,12 +1594,15 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         : undefined;
     if (
       !isSelf &&
+      !isLastCentre &&
       !isClassStudents &&
+      !isStudentHistory &&
       !readOnly &&
       !isDashboard &&
       !isReport &&
       !isScan &&
       !isDelivery &&
+      !isInvitationEmail &&
       !isCredentials &&
       !collection
     )
@@ -1434,15 +1616,45 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       if (method !== "GET") return notAllowed("GET");
       const { user, centres, admin } = auth.result;
       const access = (auth.result as { access?: unknown }).access;
+      const last = store.lastCentres?.[user.id];
       return respond(flowId, 200, {
         ...user,
         admin,
+        ...(centres.some((item) => item.slug === last)
+          ? { last_centre: last }
+          : {}),
         ...(access ? { access } : {}),
         centres: centres.map(({ slug, ...centre }) => ({
           id: slug,
           ...centre,
         })),
       });
+    }
+
+    if (isLastCentre) {
+      if (method !== "PUT") return notAllowed("PUT");
+      const parsed = parseBody(request);
+      if (parsed.error !== undefined) return badRequest(flowId, parsed.error);
+      const { user, centres } = auth.result;
+      const wanted = isObject(parsed.body) ? parsed.body.centre_id : undefined;
+      if (typeof wanted !== "string")
+        return badRequest(flowId, "centre_id is required.");
+      // Not a centre an administrator is only accessing.
+      if (
+        !centres.some(
+          (item) => item.slug === wanted && !("access" in item && item.access),
+        )
+      )
+        return problem(flowId, {
+          type: PROBLEM_TYPES.centreAccessDenied,
+          title: "Centre access denied",
+          status: 403,
+          detail: `The account has no role in the learning centre "${wanted}".`,
+          centre_id: wanted,
+        });
+      store.lastCentres = { ...store.lastCentres, [user.id]: wanted };
+      save();
+      return respond(flowId, 204);
     }
 
     if (centre !== null) {
@@ -1459,6 +1671,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
 
     if (
       (isClassStudents ||
+        isStudentHistory ||
         readOnly ||
         isDashboard ||
         isReport ||
@@ -1467,7 +1680,8 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
     )
       return notAllowed("GET");
     if (isScan && method !== "POST") return notAllowed("POST");
-    if (isDelivery && method !== "POST") return notAllowed("POST");
+    if ((isDelivery || isInvitationEmail) && method !== "POST")
+      return notAllowed("POST");
     if (isCredentials) {
       if (rest.length === 1 && method !== "GET") return notAllowed("GET");
       if (rest.length === 2 && method !== "PUT" && method !== "DELETE")
@@ -1491,6 +1705,15 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         required_roles: [...permitted],
       });
 
+    if (
+      centre !== null &&
+      !isWrite &&
+      roles.some((role) =>
+        (ROLE_SCOPES.expenses.write as readonly string[]).includes(role),
+      )
+    )
+      registerRecurring(centre);
+
     if (isCredentials) {
       const current = credentials.get(centre!) ?? EMPTY_CREDENTIALS;
       if (rest.length === 1) return respond(flowId, 200, current);
@@ -1513,6 +1736,22 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
       };
       credentials.set(centre!, { ...current, [provider]: status });
       return respond(flowId, 200, status);
+    }
+
+    if (isInvitationEmail) {
+      const invitation = (
+        store.centres[centre!]["user-invitations"] ?? []
+      ).find((item) => item.id === rest[1]);
+      if (!invitation) return missing();
+      if (invitation.role_id === "gestor" && !auth.result.admin)
+        return problem(flowId, {
+          type: PROBLEM_TYPES.roleNotPermitted,
+          title: "Role not permitted",
+          status: 403,
+          detail:
+            "Only platform administrators invite the Gestores principais.",
+        });
+      return emailInvitation(flowId, centre!, rest[1]);
     }
 
     if (isDelivery) {
@@ -1616,6 +1855,21 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         class_id: rest[1],
       });
 
+    if (isStudentHistory) {
+      if (url.search)
+        return badRequest(flowId, "Query parameters are not supported.");
+      const wire = scopedWire(centre!);
+      const student = (wire.students ?? []).find((item) => item.id === rest[1]);
+      if (!student) return missing();
+      return respond(
+        flowId,
+        200,
+        rest[2] === "academic-history"
+          ? academicHistory(wire, student)
+          : attendanceHistory(wire["attendance-marks"] ?? [], student.id),
+      );
+    }
+
     if (readOnly) {
       if (rest.length === 1) return listItems(url, rest[0], flowId, centre);
       const item = tuitionCharge(centre!, rest[1]);
@@ -1625,6 +1879,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
     const target = collection!;
     if (
       isWrite &&
+      !auth.result.admin &&
       (target.name === "users" || target.name === "user-invitations")
     ) {
       const violation = accessViolation(
@@ -1632,7 +1887,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         target,
         centre,
         rest[1],
-        !!auth.result.admin,
+        auth.result.user,
       );
       if (violation) return problem(flowId, violation);
     }
@@ -1702,6 +1957,7 @@ export function createMockServer({ storage }: { storage?: MockStorage } = {}) {
         items.filter((entry) => entry.id !== id),
       );
       if (target.name === "students") adjustStudentCount(centre, -1);
+      if (target.name === "user-invitations") settleInvitation(centre!, before);
       return audited(respond(flowId, 204), id, before);
     }
     return notAllowed("GET, PUT, PATCH, DELETE");

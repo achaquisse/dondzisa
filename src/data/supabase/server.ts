@@ -1,3 +1,4 @@
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import {
   assemble,
@@ -6,7 +7,7 @@ import {
   validateItem,
 } from "../resources.ts";
 import type { Collection, WireData, WireItem } from "../resources.ts";
-import { LIST_VIEWS, parseAttendanceKey, runListView } from "../listViews.ts";
+import { attendanceHistory, LIST_VIEWS, runListView } from "../listViews.ts";
 import type { ListView } from "../listViews.ts";
 import { buildPage, parseListRequest } from "../listQuery.ts";
 import {
@@ -28,6 +29,7 @@ import { countFields } from "../ocr/documentReader.ts";
 import type { DocumentFields } from "../ocr/documentReader.ts";
 import { academicHistory } from "../academicHistory.ts";
 import { adminCentres, splitCentreBody } from "../administration.ts";
+import { currentMonth } from "../today.ts";
 import { findTable, fromRow, TABLES, toRow } from "./tables.ts";
 import type { TableSpec } from "./tables.ts";
 
@@ -110,10 +112,13 @@ const notAllowed = (method: string, path: string) =>
     `${method} is not supported on ${path}.`,
   );
 
-const unauthorized = () =>
-  new Problem(401, "Invalid credential", "Sign in again to continue.", {
-    type: PROBLEMS.invalidCredential,
-  });
+const unauthorized = (cause?: { message?: string; code?: string } | null) =>
+  new Problem(
+    401,
+    "Invalid credential",
+    ["Sign in again to continue.", cause?.message].filter(Boolean).join(" "),
+    { type: PROBLEMS.invalidCredential, code: cause?.code },
+  );
 
 type SelfCentre = { id: string; name: string; city: string; role: string };
 /** A platform administrator's access to a centre (see admin_start_access). */
@@ -129,6 +134,8 @@ type Self = {
   email: string;
   admin: boolean;
   centres: SelfCentre[];
+  /** The centre the user was last in, while they still have a role there. */
+  last_centre?: string;
   access?: CentreAccess;
 };
 
@@ -181,10 +188,14 @@ export function createSupabaseServer(
   let self: Promise<Self> | null = null;
   const snapshots = new Map<string, { at: number; wire: Promise<WireData> }>();
 
+  /** The months' recurring expenses already registered, by centre and month. */
+  const recurring = new Map<string, Promise<void>>();
+
   const invalidate = () => snapshots.clear();
 
   function reset() {
     self = null;
+    recurring.clear();
     invalidate();
   }
 
@@ -198,23 +209,35 @@ export function createSupabaseServer(
     const code = error?.code ?? "";
     const detail = [error?.message, error?.details].filter(Boolean).join(" ");
     if (status === 401 || code.startsWith("PGRST30") || code === "28000")
-      throw unauthorized();
+      throw unauthorized(error);
+    // The database's own code and hint, to tell the cause of the failure.
+    const origin = { code, hint: error?.hint ?? "" };
     if (code === "42501")
       throw new Problem(403, "Role not permitted", detail, {
+        ...origin,
         type: PROBLEMS.roleNotPermitted,
       });
     if (code === "23505" || code === "23503")
-      throw new Problem(409, "Conflict", detail);
+      throw new Problem(409, "Conflict", detail, origin);
     if (code === "PGRST116" || code === "P0002")
-      throw new Problem(404, "Not Found", detail);
+      throw new Problem(404, "Not Found", detail, origin);
     if (code.startsWith("22") || code.startsWith("23") || code === "PGRST204")
-      throw badRequest(detail);
-    throw new Problem(status >= 400 ? status : 502, "Server Error", detail);
+      throw new Problem(400, "Bad Request", detail, origin);
+    throw new Problem(
+      status >= 400 ? status : 502,
+      "Server Error",
+      detail,
+      origin,
+    );
   }
 
   async function requireSession() {
     const { data, error } = await client.auth.getSession();
-    if (error || !data.session) throw unauthorized();
+    // Offline, an expired session cannot be refreshed but is still valid: the
+    // user stays signed in.
+    if (error && isAuthRetryableFetchError(error))
+      throw new NetworkError(error.message || "Supabase is unreachable.");
+    if (error || !data.session) throw unauthorized(error);
     return data.session;
   }
 
@@ -239,6 +262,9 @@ export function createSupabaseServer(
           email: String(body.email ?? ""),
           admin: body.admin === true,
           centres: body.centres,
+          ...(body.last_centre
+            ? { last_centre: String(body.last_centre) }
+            : {}),
           ...(body.access ? { access: body.access } : {}),
         } as Self;
       })();
@@ -272,6 +298,32 @@ export function createSupabaseServer(
     return rows.map((row) => fromRow(spec, row));
   }
 
+  /**
+   * Registers the month's recurring expenses, once a month for each centre
+   * (the database skips those already there). Who may not register expenses
+   * reads what there is, and so does everyone when this fails.
+   */
+  function registerRecurring(centre: string): Promise<void> {
+    const key = `${centre} ${currentMonth()}`;
+    const known = recurring.get(key);
+    if (known) return known;
+    const pending = (async () => {
+      const me = await loadSelf();
+      const role = me.centres.find((item) => item.id === centre)?.role ?? "";
+      if (!(ROLE_SCOPES.expenses.write as readonly string[]).includes(role))
+        return;
+      const { error } = await client.rpc("generate_recurring_expenses", {
+        p_centre: centre,
+      });
+      if (error) throw error;
+    })().catch((cause) => {
+      if (recurring.get(key) === pending) recurring.delete(key);
+      console.warn("The recurring expenses were not registered.", cause);
+    });
+    recurring.set(key, pending);
+    return pending;
+  }
+
   /** Every collection of the organisation plus, optionally, one centre. */
   function loadWire(centre: string | null): Promise<WireData> {
     const key = centre ?? "";
@@ -280,11 +332,15 @@ export function createSupabaseServer(
     const specs = TABLES.filter(
       (spec) => spec.scope === "organisation" || centre !== null,
     );
-    const wire = Promise.all(specs.map((spec) => fetchAll(spec, centre))).then(
-      (lists) =>
-        Object.fromEntries(
-          specs.map((spec, index) => [spec.collection, lists[index]]),
-        ),
+    const load = async (spec: TableSpec) => {
+      if (spec.collection === "expenses" && centre !== null)
+        await registerRecurring(centre);
+      return fetchAll(spec, centre);
+    };
+    const wire = Promise.all(specs.map(load)).then((lists) =>
+      Object.fromEntries(
+        specs.map((spec, index) => [spec.collection, lists[index]]),
+      ),
     );
     snapshots.set(key, { at: Date.now(), wire });
     wire.catch(() => snapshots.delete(key));
@@ -584,8 +640,7 @@ export function createSupabaseServer(
     }
   }
 
-  /** A student's marks across classes, newest first (ids carry the session date). */
-  async function attendanceHistory(
+  async function studentAttendance(
     centre: string,
     student: string,
     path: string,
@@ -597,24 +652,7 @@ export function createSupabaseServer(
       .eq("centre_id", centre)
       .like("id", `%:${student.replace(/[%_\\]/g, "\\$&")}`);
     if (error) fail(error, status);
-    const body = (data ?? [])
-      .map((row: { id: string; status: string }) => {
-        const parsed = parseAttendanceKey(row.id);
-        return parsed && parsed.studentId === student
-          ? {
-              class_id: parsed.classId,
-              student_id: student,
-              date: parsed.date,
-              status: row.status,
-            }
-          : null;
-      })
-      .filter(Boolean)
-      .sort(
-        (a, b) =>
-          b.date.localeCompare(a.date) || a.class_id.localeCompare(b.class_id),
-      );
-    return { status: 200, body };
+    return { status: 200, body: attendanceHistory(data ?? [], student) };
   }
 
   async function requireStudent(centre: string, student: string, path: string) {
@@ -659,6 +697,37 @@ export function createSupabaseServer(
     return rows;
   }
 
+  /** Runs an Edge Function that sends something; `title` names its failure. */
+  async function callFunction(
+    name: string,
+    title: string,
+    body: Record<string, unknown>,
+  ): Promise<ServerResponse> {
+    const { data, error } = await client.functions.invoke(name, { body });
+    if (!error) return { status: 201, body: data };
+    const context = (error as { context?: Response }).context;
+    let detail = error.message;
+    let statusCode = 502;
+    if (context && typeof context.json === "function") {
+      statusCode = context.status || statusCode;
+      try {
+        const problem = await context.json();
+        detail = problem?.detail || problem?.error || detail;
+      } catch {}
+    }
+    throw new Problem(
+      statusCode >= 400 && statusCode < 600 ? statusCode : 502,
+      title,
+      detail,
+    );
+  }
+
+  const sendInvitation = (centre: string, invitation: string) =>
+    callFunction("send-invitation", "Invitation not sent", {
+      centre,
+      invitation,
+    });
+
   async function adminCentreList() {
     const [centres, users, invitations] = await Promise.all([
       selectAll("centres"),
@@ -673,14 +742,13 @@ export function createSupabaseServer(
     );
   }
 
-  async function setCentreManager(
+  async function setCentreManagers(
     centre: string,
-    manager: { email: string; name: string },
+    managers: { email: string; name: string }[],
   ) {
-    const { error, status } = await client.rpc("admin_set_centre_manager", {
+    const { error, status } = await client.rpc("admin_set_centre_managers", {
       p_centre: centre,
-      p_email: manager.email,
-      p_name: manager.name || null,
+      p_managers: managers,
     });
     if (error) fail(error, status);
   }
@@ -707,6 +775,15 @@ export function createSupabaseServer(
         });
         if (error) fail(error, status);
         return { status: 200, body: data };
+      }
+      if (
+        name === "centres" &&
+        segments[3] === "invitations" &&
+        segments[5] === "email" &&
+        segments.length === 6
+      ) {
+        if (method !== "POST") throw notAllowed(method, path);
+        return sendInvitation(id, segments[4]);
       }
       // Direct delivery of a centre's receipts: the sender address and
       // number, and the providers' credentials (never read back).
@@ -790,7 +867,7 @@ export function createSupabaseServer(
           {},
         );
         const centreId = String((created.body as WireItem).id);
-        await setCentreManager(centreId, split.manager!);
+        await setCentreManagers(centreId, split.managers!);
         const item = (await adminCentreList()).find(
           (entry) => entry.id === centreId,
         );
@@ -808,7 +885,7 @@ export function createSupabaseServer(
           split.centre,
           path,
         );
-        if (split.manager) await setCentreManager(id, split.manager);
+        if (split.managers) await setCentreManagers(id, split.managers);
         const item = (await adminCentreList()).find((entry) => entry.id === id);
         if (!item) throw notFound(path);
         return { status: 200, body: item };
@@ -875,6 +952,18 @@ export function createSupabaseServer(
       self = null;
       const me = await loadSelf();
       return { status: 200, body: me };
+    }
+
+    if (segments.join("/") === "users/self/last-centre") {
+      if (method !== "PUT") throw notAllowed(method, path);
+      const wanted = isObject(body) ? body.centre_id : undefined;
+      if (typeof wanted !== "string")
+        throw badRequest("centre_id is required.");
+      const { error, status } = await client.rpc("set_last_centre", {
+        p_centre: wanted,
+      });
+      if (error) fail(error, status);
+      return { status: 204 };
     }
 
     if (segments[0] === "admin") return adminRoute(url, segments, method, body);
@@ -1013,27 +1102,16 @@ export function createSupabaseServer(
         if (valid.ok !== true)
           throw badRequest((valid as { detail: string }).detail);
         // The Edge Function holds the provider credentials and sends.
-        const { data, error } = await client.functions.invoke("send-receipt", {
-          body: { ...valid.value, centre },
+        return callFunction("send-receipt", "Receipt not sent", {
+          ...valid.value,
+          centre,
         });
-        if (error) {
-          const context = (error as { context?: Response }).context;
-          let detail = error.message;
-          let statusCode = 502;
-          if (context && typeof context.json === "function") {
-            statusCode = context.status || statusCode;
-            try {
-              const problem = await context.json();
-              detail = problem?.detail || problem?.error || detail;
-            } catch {}
-          }
-          throw new Problem(
-            statusCode >= 400 && statusCode < 600 ? statusCode : 502,
-            "Receipt not sent",
-            detail,
-          );
-        }
-        return { status: 201, body: data };
+      }
+      // Emailing an invitation; the Edge Function checks who may.
+      if (name === "user-invitations" && sub === "email" && rest.length === 3) {
+        if (method !== "POST") throw notAllowed(method, path);
+        await authorise(name, centre, true, method, path);
+        return sendInvitation(centre, id);
       }
       if (name === "tuition-charges" && rest.length <= 2) {
         if (write) throw notAllowed(method, path);
@@ -1084,7 +1162,7 @@ export function createSupabaseServer(
           if (url.search)
             throw badRequest("Query parameters are not supported.");
           if (sub === "attendance-history")
-            return attendanceHistory(centre, id, path);
+            return studentAttendance(centre, id, path);
           const wire = await loadWire(centre);
           const student = (wire.students ?? []).find((item) => item.id === id);
           if (!student) throw notFound(path);
@@ -1114,6 +1192,8 @@ export function createSupabaseServer(
         return await result;
       } finally {
         invalidate();
+        // A new one, or one resumed, may have months to register.
+        if (collection.name === "recurring-expenses") recurring.clear();
         if (collection.name === "users" || collection.name === "centres")
           self = null;
       }

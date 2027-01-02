@@ -6,6 +6,7 @@ import {
   textError,
 } from "../data/inputRules.ts";
 import type { Logic } from "../logic.ts";
+import { todayIso } from "../data/today.ts";
 import { planComponents, planOf, planSummary } from "../data/assessment.ts";
 import { classWorkspaceView } from "./classWorkspace.ts";
 
@@ -50,7 +51,7 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
       nS: ts.reduce((a, t) => a + t.n, 0),
     };
   });
-  const NOW = "2026-10-01",
+  const NOW = todayIso(),
     MES = [
       "Jan",
       "Fev",
@@ -84,6 +85,10 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
   const allT = [...D.turmas, ...(D.pastTurmas || [])].filter(
     (t) => !isProf || t.profId === S.meU,
   );
+  // A manager who also teaches may narrow the list to their own classes.
+  const hasOwnT = !isProf && !!S.meU && allT.some((t) => t.profId === S.meU);
+  const onlyOwnT = hasOwnT && !!S.tfOwn;
+  const listT = onlyOwnT ? allT.filter((t) => t.profId === S.meU) : allT;
   const tRow = (t) => {
     const r = t.n / t.cap,
       st = tSt(t),
@@ -125,14 +130,14 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
   const tRank = (t) => ({ cancel: 2, done: 1 })[tSt(t)] || 0;
   const tSort = (a, b) => tRank(a) - tRank(b) || b.sd.localeCompare(a.sd);
   const YEARS = [
-    ...new Set(allT.flatMap((t) => [+t.sd.slice(0, 4), +t.ed.slice(0, 4)])),
+    ...new Set(listT.flatMap((t) => [+t.sd.slice(0, 4), +t.ed.slice(0, 4)])),
   ].sort((a, b) => b - a);
   const tfSt = S.tfSt || "all",
     yFrom = S.tfFrom || "all",
     yTo = S.tfTo || "all";
   const lo = yFrom === "all" ? "0000" : yFrom + "-01-01",
     hi = yTo === "all" ? "9999" : yTo + "-12-31";
-  const tFilt = allT
+  const tFilt = listT
     .filter(
       (t) =>
         (tfSt === "all" ||
@@ -142,16 +147,17 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     )
     .sort(tSort);
   const tfStatus = [
-    ["all", "Todas", allT.length],
-    ["active", "Activas", allT.filter((t) => tRank(t) === 0).length],
-    ["done", "Concluídas", allT.filter((t) => tSt(t) === "done").length],
-    ["cancel", "Anuladas", allT.filter((t) => tSt(t) === "cancel").length],
+    ["all", "Todas", listT.length],
+    ["active", "Activas", listT.filter((t) => tRank(t) === 0).length],
+    ["done", "Concluídas", listT.filter((t) => tSt(t) === "done").length],
+    ["cancel", "Anuladas", listT.filter((t) => tSt(t) === "cancel").length],
   ]
     .filter((x) => x[0] !== "cancel" || x[2] || tfSt === "cancel")
     .map(([id, label, n]) => ({
       label,
       n,
       onClick: () => this.setState({ tfSt: id }),
+      on: tfSt === id,
       bg: tfSt === id ? "#fff" : "transparent",
       fg: tfSt === id ? "#1F1A1C" : "#6E6668",
       sh: tfSt === id ? "0 1px 3px rgba(31,26,28,.12)" : "none",
@@ -180,7 +186,7 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
           tfSt === "all" ? undefined : tfSt === "cancel" ? "cancelled" : tfSt,
         period_from: yFrom === "all" ? undefined : yFrom,
         period_to: yTo === "all" ? undefined : yTo,
-        teacher_id: teacherParam,
+        teacher_id: onlyOwnT ? S.meU : teacherParam,
         sort: this.sortParam("tur", TSORT, "def") || "+status,-start_date",
       },
       (item) => tById.get(item.id),
@@ -331,6 +337,7 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     label,
     n,
     onClick: () => this.setState({ cdTab: id }),
+    on: cdTab === id,
     bg: cdTab === id ? "#fff" : "transparent",
     fg: cdTab === id ? "#1F1A1C" : "#6E6668",
     sh: cdTab === id ? "0 1px 3px rgba(31,26,28,.12)" : "none",
@@ -363,6 +370,7 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     const on = cdTurma === f.id;
     return {
       ...f,
+      on,
       onClick: () => this.setState({ cdTurma: f.id }),
       bd: on ? "#1F1A1C" : "#E3DCDE",
       bg: on ? "#1F1A1C" : "#fff",
@@ -503,12 +511,18 @@ export function coursesView(this: Logic, ctx: Record<string, any>) {
     turPg: turP.pg,
     turHd,
     tfStatus,
+    tfOwn: hasOwnT
+      ? {
+          on: onlyOwnT,
+          onClick: () => this.setState({ tfOwn: !onlyOwnT }),
+        }
+      : null,
     tfYears: YEARS.map(String),
     tfFrom: yFrom,
     tfTo: yTo,
     tfCount: tFilt.length + (tFilt.length === 1 ? " turma" : " turmas"),
     tfEmpty: !tFilt.length,
-    tfHasFilter: tfSt !== "all" || yFrom !== "all" || yTo !== "all",
+    tfHasFilter: onlyOwnT || tfSt !== "all" || yFrom !== "all" || yTo !== "all",
     // The class opens as a page (cw); the older summary dialog stays closed.
     tdOpen: false,
     td,

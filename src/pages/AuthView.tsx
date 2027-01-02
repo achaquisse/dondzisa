@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ErrorCauseText } from "../components/ErrorCauseText.tsx";
 import { googleConfig } from "../auth/googleConfig.ts";
 import { renderGoogleSignInButton } from "../auth/googleIdentity.ts";
 import { css } from "../style.ts";
@@ -143,7 +144,10 @@ function LoginCard({ v }) {
           >
             {translateUi("error")}
           </span>
-          <span>{translateUi(v.gErr)}</span>
+          <span className="auth-error-text">
+            {translateUi(v.gErr)}
+            {v.gErrCause ? <ErrorCauseText cause={v.gErrCause} /> : null}
+          </span>
         </div>
       ) : null}
       <div className="auth-note">
@@ -235,6 +239,7 @@ function MockGooglePicker({ v }) {
         )}
       />
       <div
+        className="sheet-layer"
         style={css(
           "position:fixed;inset:0;z-index:81;display:grid;place-items:center;padding:14px;pointer-events:none",
         )}

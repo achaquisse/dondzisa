@@ -40,6 +40,12 @@ test("real Google mode requires a client ID to be configured", () => {
   assert.equal(isGoogleConfigured(config), true);
 });
 
+test("Supabase mode needs no client ID in the app", () => {
+  const config = readGoogleConfig({ VITE_GOOGLE_AUTH_MODE: "supabase" });
+  assert.equal(config.mode, "supabase");
+  assert.equal(isGoogleConfigured(config), true);
+});
+
 test("real Google sign-in renders a FedCM button and forwards credentials", async () => {
   const config = readGoogleConfig({
     VITE_GOOGLE_AUTH_MODE: "real",

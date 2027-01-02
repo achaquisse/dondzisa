@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   academicHistoryRows,
+  classEnrolmentStatus,
   assessmentValues,
   attendanceSessions,
   attendanceSummary,
@@ -101,4 +102,37 @@ test("assessment categories read actual stored arrays or grade-entry values", ()
   assert.deepEqual(assessmentValues({ teste: [] }, "teste", 20), []);
   assert.deepEqual(assessmentValues({}, "teste", 0), [0]);
   assert.deepEqual(assessmentValues({}, "teste", ""), []);
+});
+
+test("an enrolment is active only while its class is a current one", () => {
+  const enrolments = [
+    { id: "now", st: "active" },
+    { id: "finished", st: "active" },
+    { id: "left", st: "dropped" },
+    { id: "annulled", st: "cancelled" },
+    { id: "new", st: "active", fromId: "old" },
+    { id: "back", st: "dropped" },
+    { id: "back", st: "active" },
+  ];
+  const current = new Set([
+    "now",
+    "left",
+    "annulled",
+    "new",
+    "old",
+    "back",
+    "graded",
+  ]);
+  const status = (id: string, recorded?: string) =>
+    classEnrolmentStatus(id, enrolments, current, recorded);
+  assert.equal(status("now", "active"), "active");
+  assert.equal(status("finished", "active"), "done");
+  assert.equal(status("left", "active"), "dropped");
+  assert.equal(status("annulled"), "cancelled");
+  assert.equal(status("back"), "active");
+  assert.equal(status("old", "active"), "transferred");
+  // Classes known only from the academic history.
+  assert.equal(status("graded"), "done");
+  assert.equal(status("past", "active"), "done");
+  assert.equal(status("past", "dropped"), "dropped");
 });

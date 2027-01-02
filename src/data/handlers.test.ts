@@ -11,9 +11,11 @@ import {
   fetchManagementData,
   getAccessToken,
   onUnauthorized,
+  saveLastCentre,
   scanDocument,
   setAccessToken,
   signInWithGoogle,
+  signOut,
 } from "./api.ts";
 import {
   assemble,
@@ -144,6 +146,93 @@ test("a verified invited email accepts its invitation on login and persists its 
     false,
   );
   assert.equal((await call("/users/self", { token: credential })).status, 200);
+});
+
+test("classes assigned to a pending invitation go to whoever accepts it", async () => {
+  const email = "convidada@example.com";
+  const invitation = await (
+    await call(`${C}/user-invitations`, {
+      method: "POST",
+      body: { email, name: "Convidada", role_id: "professor", centre_id: HOME },
+    })
+  ).json();
+  const getClass = async (id: string) =>
+    (await call(`${C}/classes/${id}`)).json();
+  const assign = async (id: string) =>
+    call(`${C}/classes/${id}`, {
+      method: "PUT",
+      body: {
+        ...(await getClass(id)),
+        teacher_id: invitation.id,
+        teacher_name: "Convidada",
+      },
+    });
+  assert.equal((await assign("t1")).status, 200);
+  assert.equal((await getClass("t1")).teacher_id, invitation.id);
+
+  const self = await (
+    await call("/users/self", {
+      token: googleCredential(email, "Convidada S."),
+    })
+  ).json();
+  const teacher = async (id: string) => {
+    const { teacher_id, teacher_name } = await getClass(id);
+    return { teacher_id, teacher_name };
+  };
+  const accepted = { teacher_id: self.id, teacher_name: "Convidada S." };
+  assert.deepEqual(await teacher("t1"), accepted);
+
+  // A browser still showing the invitation as pending saves its classes.
+  assert.equal((await assign("t1")).status, 200);
+  assert.equal((await assign("t2")).status, 200);
+  assert.deepEqual(await teacher("t1"), accepted);
+  assert.deepEqual(await teacher("t2"), accepted);
+});
+
+test("withdrawing an invitation leaves its classes without a teacher", async () => {
+  const invitation = await (
+    await call(`${C}/user-invitations`, {
+      method: "POST",
+      body: {
+        email: "desistente@example.com",
+        role_id: "professor",
+        centre_id: HOME,
+      },
+    })
+  ).json();
+  const cls = await (await call(`${C}/classes/t1`)).json();
+  await call(`${C}/classes/t1`, {
+    method: "PUT",
+    body: {
+      ...cls,
+      teacher_id: invitation.id,
+      teacher_name: "desistente@example.com",
+    },
+  });
+  const removed = await call(`${C}/user-invitations/${invitation.id}`, {
+    method: "DELETE",
+  });
+  assert.equal(removed.status, 204);
+  const after = await (await call(`${C}/classes/t1`)).json();
+  assert.equal(after.teacher_id, "");
+  assert.equal(after.teacher_name, "Sem professor");
+});
+
+test("users have a last login only once they have signed in", async () => {
+  const lastLogin = async (id: string) =>
+    (await (await call(`/users/${id}`)).json()).last_login_at;
+  assert.equal(await lastLogin("u4"), undefined);
+  // Nobody can write it: it follows the sign-ins.
+  const user = await (await call("/users/u4")).json();
+  const saved = await call("/users/u4", {
+    method: "PUT",
+    body: { ...user, last_login_at: "2020-01-01T00:00:00Z" },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(await lastLogin("u4"), undefined);
+  const before = Date.now() - 1000;
+  await call("/users/self", { token: googleCredential(user.email, user.name) });
+  assert.ok(Date.parse(await lastLogin("u4")) >= before);
 });
 
 test("the self resource lists every associated active centre", async () => {
@@ -1041,8 +1130,8 @@ test("reports are served per centre and restricted to back-office roles", async 
     assert.equal(response.status, 200, id);
     const report = await response.json();
     assert.equal(report.id, id);
-    assert.equal(report.period_from, "2026-04");
-    assert.equal(report.period_to, "2026-09");
+    assert.equal(report.period_from, "2026-05");
+    assert.equal(report.period_to, "2026-10");
   }
   const financial = await (await call(`${C}/reports/financial`)).json();
   assert.equal(
@@ -1064,6 +1153,47 @@ test("reports are served per centre and restricted to back-office roles", async 
     await call(`/centres/omniscience-maputo/reports/financial`)
   ).json();
   assert.equal(empty.income.amount, 0);
+});
+
+test("a student's attendance and academic history are served across classes", async () => {
+  const student = `${C}/students/s1`;
+  for (const [id, status] of [
+    ["2026-09-28:t1:s1", "P"],
+    ["2026-09-30:t1:s1", "F"],
+    ["2026-09-30:t1:s2", "P"],
+  ])
+    assert.equal(
+      (
+        await call(`${C}/attendance-marks`, {
+          method: "POST",
+          body: { id, status },
+        })
+      ).status,
+      201,
+    );
+  const attendance = await call(`${student}/attendance-history`);
+  assert.equal(attendance.status, 200);
+  assert.deepEqual(await attendance.json(), [
+    { class_id: "t1", student_id: "s1", date: "2026-09-30", status: "F" },
+    { class_id: "t1", student_id: "s1", date: "2026-09-28", status: "P" },
+  ]);
+
+  const academic = await call(`${student}/academic-history`);
+  assert.equal(academic.status, 200);
+  const classes = await academic.json();
+  const { class_ids } = await (await call(student)).json();
+  for (const id of class_ids)
+    assert.ok(
+      classes.some((entry: any) => entry.class_id === id && entry.class_name),
+    );
+
+  for (const name of ["attendance-history", "academic-history"]) {
+    const path = `${student}/${name}`;
+    assert.equal((await call(path, { token: null })).status, 401);
+    assert.equal((await call(`${path}?limit=1`)).status, 400);
+    assert.equal((await call(path, { method: "POST", body: {} })).status, 405);
+    assert.equal((await call(`${C}/students/nobody/${name}`)).status, 404);
+  }
 });
 
 test("list query parameters enforce their maximum lengths", async () => {
@@ -1287,11 +1417,13 @@ test("only whitelisted platform administrators reach the administration API", as
   const beira = centres.items.find(
     (item: { id: string }) => item.id === "saber-mais-beira",
   );
-  assert.deepEqual(beira.manager, {
-    email: "laura@sabermais.co.mz",
-    name: "Laura Sitoe",
-    status: "active",
-  });
+  assert.deepEqual(beira.managers, [
+    {
+      email: "laura@sabermais.co.mz",
+      name: "Laura Sitoe",
+      status: "active",
+    },
+  ]);
 
   const audit = await (await call("/admin/audit-events?limit=500")).json();
   const audited = new Set(
@@ -1328,16 +1460,20 @@ test("centres are created by administrators with a Gestor principal", async () =
     method: "POST",
     body: {
       ...centre,
-      manager_email: "Nova.Gestora@Example.com",
-      manager_name: "Nova Gestora",
+      managers: [{ email: "Nova.Gestora@Example.com", name: "Nova Gestora" }],
     },
   });
   assert.equal(created.status, 201);
-  assert.deepEqual((await created.json()).manager, {
+  const [invited] = (await created.json()).managers;
+  const { invitation_id: invitationId, ...manager } = invited;
+  assert.deepEqual(manager, {
     email: "nova.gestora@example.com",
     name: "Nova Gestora",
     status: "invited",
   });
+  // A new centre has no email provider yet.
+  const email = `/admin/centres/centre-novo/invitations/${invitationId}/email`;
+  assert.equal((await call(email, { method: "POST" })).status, 409);
 
   // The invited manager signs in and gets the role.
   const nova = googleCredential("nova.gestora@example.com", "Nova Gestora");
@@ -1346,13 +1482,21 @@ test("centres are created by administrators with a Gestor principal", async () =
     { id: "centre-novo", name: "Centro Novo", city: "Xai-Xai", role: "gestor" },
   ]);
 
-  // Handing the centre to an existing user demotes the previous manager.
+  // Someone left out of the list stays in the centre as Secretaria.
   const changed = await call("/admin/centres/centre-novo", {
     method: "PUT",
-    body: { ...centre, manager_email: "yolanda@omniscience.co.mz" },
+    body: { ...centre, managers: [{ email: "yolanda@omniscience.co.mz" }] },
   });
   assert.equal(changed.status, 200);
-  assert.equal((await changed.json()).manager.status, "active");
+  assert.deepEqual(
+    (await changed.json()).managers.map(
+      (manager: { email: string; status: string }) => [
+        manager.email,
+        manager.status,
+      ],
+    ),
+    [["yolanda@omniscience.co.mz", "active"]],
+  );
   const users = await (await call("/users?limit=500")).json();
   const roleOf = (email: string) =>
     users.items.find((user: { email: string }) => user.email === email)
@@ -1361,22 +1505,83 @@ test("centres are created by administrators with a Gestor principal", async () =
   assert.equal(roleOf("nova.gestora@example.com"), "secretaria");
 });
 
-test("each centre has one Gestor principal, chosen only by administrators", async () => {
+test("a centre may have several Gestores principais", async () => {
+  const beira = "saber-mais-beira";
+  const centres = await (await call("/admin/centres")).json();
+  const {
+    managers: _managers,
+    member_count: _count,
+    ...centre
+  } = centres.items.find((item: { id: string }) => item.id === beira);
+  const setManagers = (managers: unknown) =>
+    call(`/admin/centres/${beira}`, {
+      method: "PUT",
+      body: { ...centre, managers },
+    });
+  const LAURA = "laura@sabermais.co.mz";
+  const YOLANDA = "yolanda@omniscience.co.mz";
+  const NOVO = "novo.gestor@example.com";
+
+  const saved = await setManagers([
+    { email: LAURA },
+    { email: YOLANDA },
+    { email: NOVO, name: "Novo Gestor" },
+  ]);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(
+    (await saved.json()).managers.map(
+      (manager: { email: string; status: string }) =>
+        `${manager.email} ${manager.status}`,
+    ),
+    [`${YOLANDA} active`, `${LAURA} active`, `${NOVO} invited`],
+  );
+
+  // The invitation is accepted although the centre already has managers.
+  const novo = googleCredential(NOVO, "Novo Gestor");
+  const self = await (await call("/users/self", { token: novo })).json();
+  assert.equal(self.centres[0].role, "gestor");
+  // Every one of them manages the centre.
+  for (const email of [LAURA, YOLANDA, NOVO])
+    assert.equal(
+      (
+        await call(`/centres/${beira}/user-invitations`, {
+          method: "POST",
+          token: googleCredential(email),
+          body: { email: `por.${email}`, role_id: "secretaria" },
+        })
+      ).status,
+      201,
+      email,
+    );
+
+  // Without a list the managers stay; an empty or repeated one is refused.
+  const renamed = await call(`/admin/centres/${beira}`, {
+    method: "PUT",
+    body: centre,
+  });
+  assert.equal((await renamed.json()).managers.length, 3);
+  assert.equal((await setManagers([])).status, 400);
+  assert.equal(
+    (await setManagers([{ email: LAURA }, { email: LAURA.toUpperCase() }]))
+      .status,
+    400,
+  );
+});
+
+test("only administrators choose the Gestores principais", async () => {
   const laura = googleCredential("laura@sabermais.co.mz");
   const users = await (await call("/users?limit=500")).json();
   const yolanda = users.items.find((user: { id: string }) => user.id === "u2");
   const beira = "saber-mais-beira";
+  const promoted = {
+    ...yolanda,
+    centre_roles: { ...yolanda.centre_roles, [beira]: "gestor" },
+  };
+  const put = (body: unknown, token?: string) =>
+    call("/users/u2", { method: "PUT", body, ...(token ? { token } : {}) });
 
   // A manager cannot promote someone to Gestor principal…
-  const promote = await call("/users/u2", {
-    method: "PUT",
-    token: laura,
-    body: {
-      ...yolanda,
-      centre_roles: { ...yolanda.centre_roles, [beira]: "gestor" },
-    },
-  });
-  assert.equal(promote.status, 403);
+  assert.equal((await put(promoted, laura)).status, 403);
   // …nor invite one…
   const invite = await call(`/centres/${beira}/user-invitations`, {
     method: "POST",
@@ -1392,15 +1597,52 @@ test("each centre has one Gestor principal, chosen only by administrators", asyn
   });
   assert.equal(secretary.status, 201);
 
-  // Even an administrator cannot give a centre a second manager directly.
-  const second = await call("/users/u2", {
+  // Once there is a second manager, neither can demote the other, nor hand
+  // over or block the other's account.
+  assert.equal((await put(promoted)).status, 200);
+  assert.equal((await put(yolanda, laura)).status, 403);
+  assert.equal(
+    (await put({ ...promoted, email: "outro@example.com" }, laura)).status,
+    403,
+  );
+  assert.equal(
+    (await put({ ...promoted, status: "suspended" }, laura)).status,
+    403,
+  );
+
+  // The same goes for a pending invitation to the role.
+  const centres = await (await call("/admin/centres")).json();
+  const {
+    managers,
+    member_count: _count,
+    ...centre
+  } = centres.items.find((item: { id: string }) => item.id === beira);
+  await call(`/admin/centres/${beira}`, {
     method: "PUT",
     body: {
-      ...yolanda,
-      centre_roles: { ...yolanda.centre_roles, [beira]: "gestor" },
+      ...centre,
+      managers: [
+        ...managers.map(({ email }: { email: string }) => ({ email })),
+        { email: "convidado@example.com" },
+      ],
     },
   });
-  assert.equal(second.status, 409);
+  const invitations = await (
+    await call(`/centres/${beira}/user-invitations?limit=500`, { token: laura })
+  ).json();
+  const { id } = invitations.items.find(
+    (item: { email: string }) => item.email === "convidado@example.com",
+  );
+  const path = `/centres/${beira}/user-invitations/${id}`;
+  const taken = { email: "outro@example.com", role_id: "gestor" };
+  assert.equal(
+    (await call(path, { method: "PUT", token: laura, body: taken })).status,
+    403,
+  );
+  assert.equal(
+    (await call(path, { method: "DELETE", token: laura })).status,
+    403,
+  );
 });
 
 test("platform administrators access a centre as its Gestor principal", async () => {
@@ -1455,6 +1697,59 @@ test("platform administrators access a centre as its Gestor principal", async ()
   );
   assert.ok(descriptions.includes("Acesso de administrador iniciado"));
   assert.ok(descriptions.includes("Acesso de administrador terminado"));
+});
+
+test("the last centre is kept in the account, only for centres of the user's own", async () => {
+  const LAST = "/users/self/last-centre";
+  const save = (centre_id: unknown, token = MANAGER) =>
+    call(LAST, { method: "PUT", token, body: { centre_id } });
+  const last = async (token = MANAGER) =>
+    (await (await call("/users/self", { token })).json()).last_centre;
+  const celeste = googleCredential("celeste@omniscience.co.mz");
+
+  assert.equal(await last(), undefined);
+  assert.equal((await save("omniscience-maputo")).status, 204);
+  assert.equal(await last(), "omniscience-maputo");
+  assert.equal(await last(celeste), undefined);
+
+  assert.equal((await save("saber-mais-beira")).status, 403);
+  assert.equal((await save(undefined)).status, 400);
+  assert.equal((await call(LAST)).status, 405);
+  assert.equal(
+    (await call(LAST, { method: "PUT", token: null, body: {} })).status,
+    401,
+  );
+  // A centre an administrator is accessing is not their last centre.
+  await call("/admin/centres/saber-mais-beira/access", { method: "POST" });
+  assert.equal((await save("saber-mais-beira")).status, 403);
+  assert.equal(await last(), "omniscience-maputo");
+  await call("/admin/access", { method: "DELETE" });
+});
+
+test("signing in returns the last centre, which is saved only when it changes", async () => {
+  const saved: string[] = [];
+  const watch = ({ request }: { request: Request }) => {
+    if (request.method === "PUT") saved.push(new URL(request.url).pathname);
+  };
+  server.events.on("request:start", watch);
+  try {
+    const first = await signInWithGoogle(MANAGER);
+    assert.equal(first.status === "ok" && first.lastCentre, null);
+    await saveLastCentre("omniscience-maputo");
+    await saveLastCentre("omniscience-maputo");
+    signOut();
+    const again = await signInWithGoogle(MANAGER);
+    assert.equal(
+      again.status === "ok" && again.lastCentre,
+      "omniscience-maputo",
+    );
+    await saveLastCentre("omniscience-maputo");
+    assert.deepEqual(saved, ["/api/users/self/last-centre"]);
+    // A centre that cannot be saved does not get in the user's way.
+    await saveLastCentre("saber-mais-beira");
+  } finally {
+    server.events.removeListener("request:start", watch);
+  }
 });
 
 test("receipts are sent directly only when the centre enabled the channel and saved credentials", async () => {
@@ -1578,5 +1873,56 @@ test("receipts are sent directly only when the centre enabled the channel and sa
   assert.equal(
     (await call(`${C}/receipt-deliveries`, delivery("whatsapp", "123"))).status,
     400,
+  );
+});
+
+test("invitations are emailed through the centre's provider", async () => {
+  const invite = async (body: Record<string, unknown>) =>
+    (
+      await call(`${C}/user-invitations`, {
+        method: "POST",
+        body: { role_id: "professor", centre_id: HOME, ...body },
+      })
+    ).json();
+  const invitation = await invite({
+    email: "nova@example.com",
+    name: "Nova",
+    // Only the server says when an invitation was emailed.
+    emailed_at: "2026-01-01T00:00:00Z",
+  });
+  assert.equal(invitation.emailed_at, undefined);
+  const path = `${C}/user-invitations/${invitation.id}`;
+  const send = (options = {}) =>
+    call(`${path}/email`, { method: "POST", ...options });
+  assert.equal((await send()).status, 409);
+
+  const admin = `/admin/centres/${HOME}/receipt-delivery`;
+  await call(`${admin}/credentials/resend`, {
+    method: "PUT",
+    body: { api_key: "re_123456789abcd" },
+  });
+  await call(admin, {
+    method: "PUT",
+    body: { email_from: "centro@omniscience.co.mz", whatsapp_from: "" },
+  });
+  // It does not depend on the centre sending its receipts by email.
+  const sent = await send();
+  assert.equal(sent.status, 201);
+  const delivery = await sent.json();
+  assert.equal(delivery.status, "sent");
+  assert.equal(delivery.to, "nova@example.com");
+  const stored = await (await call(path)).json();
+  assert.equal(stored.emailed_at, delivery.sent_at);
+
+  // Changing the invitation keeps the date; only Gestores send it.
+  const { emailed_at: _emailed, ...body } = stored;
+  const changed = await call(path, { method: "PUT", body });
+  assert.equal((await changed.json()).emailed_at, delivery.sent_at);
+  const teacher = googleCredential("valter@omniscience.co.mz");
+  assert.equal((await send({ token: teacher })).status, 403);
+  assert.equal((await call(`${path}/email`)).status, 405);
+  assert.equal(
+    (await call(`${C}/user-invitations/i999/email`, { method: "POST" })).status,
+    404,
   );
 });

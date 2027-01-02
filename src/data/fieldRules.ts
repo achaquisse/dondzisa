@@ -205,7 +205,10 @@ export const SCHEMA_RULES: Record<string, Record<string, FieldRule>> = {
     status: oneOf(["active", "invited", "suspended"]),
     "centre_roles{}": oneOf(ROLE_IDS),
     sign_in_method: oneOf(["google", "pass"]),
-    last_seen_label: label,
+    last_login_at: text(20, 20, {
+      format: "date-time",
+      pattern: UTC_DATE_TIME,
+    }),
     created_label: label,
     password_changed_label: label,
   },
@@ -215,7 +218,8 @@ export const SCHEMA_RULES: Record<string, Record<string, FieldRule>> = {
     name: text(0, 120),
     role_id: oneOf(ROLE_IDS),
     centre_id: centreId,
-    sent_label: label,
+    sent_at: text(20, 20, { format: "date-time", pattern: UTC_DATE_TIME }),
+    emailed_at: text(20, 20, { format: "date-time", pattern: UTC_DATE_TIME }),
     invited_by_name: text(0, 120),
   },
   AuditEvent: {
@@ -309,7 +313,13 @@ export const SCHEMA_RULES: Record<string, Record<string, FieldRule>> = {
     fine_amount: amount(0, 10_000_000),
     charged_amount: amount(0, 10_000_000),
   },
-  WaivedCharge: { id: text(1, 60), reason },
+  WaivedCharge: {
+    id: text(1, 60),
+    reason,
+    note: text(0, 200),
+    waived_at: text(20, 20, { format: "date-time", pattern: UTC_DATE_TIME }),
+    waived_by_name: text(0, 120),
+  },
   ChargeDiscount: {
     id: text(1, 60),
     discount_percent: {

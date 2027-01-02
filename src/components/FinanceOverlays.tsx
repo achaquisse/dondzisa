@@ -15,6 +15,7 @@ export function FinanceOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -42,22 +43,6 @@ export function FinanceOverlays({ v }) {
                   </div>
                 </div>
                 <div style={css("display:flex;gap:7px;align-items:center")}>
-                  <button
-                    className="om-926d1ffdb5"
-                    onClick={v.scanReceipt}
-                    style={css(
-                      "background:#F4F0F1;color:#1F1A1C;border:0;border-radius:999px;padding:7px 11px;cursor:pointer;font-weight:500;font-size:11px;display:inline-flex;gap:5px;align-items:center;transition:all .2s ease",
-                    )}
-                  >
-                    <span
-                      style={css(
-                        "font-family:'Material Symbols Rounded';font-size:15px",
-                      )}
-                    >
-                      {translateUi("document_scanner")}
-                    </span>
-                    {translateUi("Ler recibo")}
-                  </button>
                   <button
                     className="om-d8532bcb09"
                     onClick={v.closeExp}
@@ -172,7 +157,7 @@ export function FinanceOverlays({ v }) {
                     placeholder={translateUi("Ex.: Renda de Novembro")}
                     style={css(
                       "height:40px;border:1px solid transparent;background:" +
-                        (v.xn.titleBg ?? "") +
+                        "#F5F2F3" +
                         ";border-radius:12px;padding:0 12px;width:100%;font:inherit;transition:all .18s ease",
                     )}
                   />
@@ -212,7 +197,7 @@ export function FinanceOverlays({ v }) {
                     placeholder={translateUi("0")}
                     style={css(
                       "height:40px;border:1px solid transparent;background:" +
-                        (v.xn.titleBg ?? "") +
+                        "#F5F2F3" +
                         ";border-radius:12px;padding:0 12px;width:100%;font:inherit;transition:all .18s ease",
                     )}
                   />
@@ -353,77 +338,6 @@ export function FinanceOverlays({ v }) {
                   </div>
                 ) : null}
               </div>
-              <div style={css("display:flex;flex-direction:column;gap:7px")}>
-                <span style={css("font-size:11px;color:#4A4245")}>
-                  {translateUi("Documentos (factura, recibo, comprovativo)")}
-                </span>
-                {(v.xn.docs || []).map((d, $index) => {
-                  return (
-                    <div
-                      key={$index}
-                      style={css(
-                        "display:flex;align-items:center;gap:9px;padding:7px 9px;border:1px solid #F1ECED;border-radius:11px",
-                      )}
-                    >
-                      <span
-                        style={css(
-                          "font-family:'Material Symbols Rounded';font-size:18px;color:#6E6668",
-                        )}
-                      >
-                        {translateUi("description")}
-                      </span>
-                      <span
-                        style={css(
-                          "flex:1;min-width:0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis",
-                        )}
-                      >
-                        {display(d.name)}
-                      </span>
-                      <span style={css("font-size:11px;color:#8A8083")}>
-                        {display(d.size)}
-                      </span>
-                      <button
-                        className="om-ec4fb52db1"
-                        onClick={d.onRemove}
-                        title={translateUi("Remover")}
-                        style={css(
-                          "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
-                        )}
-                      >
-                        <span
-                          style={css(
-                            "font-family:'Material Symbols Rounded';font-size:16px",
-                          )}
-                        >
-                          {translateUi("close")}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
-                <label
-                  className="om-68465076a1 om-121e9873ad"
-                  style={css(
-                    "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;font-weight:500;height:35px;padding:0 12px;font-size:11px;align-self:flex-start;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:16px",
-                    )}
-                  >
-                    {translateUi("attach_file")}
-                  </span>
-                  {translateUi("Anexar documentos")}
-                  <input
-                    type="file"
-                    multiple={v.true}
-                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-                    onChange={v.onXnFile}
-                    style={css("display:none")}
-                  />
-                </label>
-              </div>
               <label style={css("display:flex;flex-direction:column;gap:5px")}>
                 <span style={css("font-size:11px;color:#4A4245")}>
                   {translateUi("Notas")}
@@ -480,6 +394,7 @@ export function FinanceOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -621,6 +536,7 @@ export function FinanceOverlays({ v }) {
                 )}
               >
                 <div
+                  className="m-head"
                   style={css(
                     "display:grid;grid-template-columns:79px minmax(0,1fr) 96px 88px;gap:9px;padding:9px 14px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                   )}
@@ -691,7 +607,7 @@ export function FinanceOverlays({ v }) {
                   return (
                     <button
                       key={$index}
-                      className="om-81b864554d"
+                      className="om-81b864554d m-row m-row-history"
                       onClick={e.onOpen}
                       style={css(
                         "width:100%;display:grid;grid-template-columns:79px minmax(0,1fr) 96px 88px;gap:9px;align-items:center;padding:9px 14px;border:0;border-bottom:1px solid #F4F0F1;background:#fff;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background .15s ease",
@@ -852,6 +768,7 @@ export function FinanceOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:79;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -970,87 +887,6 @@ export function FinanceOverlays({ v }) {
                     </div>
                   );
                 })}
-              </div>
-              <div style={css("display:flex;flex-direction:column;gap:7px")}>
-                <div style={css("font-weight:600")}>
-                  {translateUi("Documentos") + " "}
-                  {display(v.xd.nDocs)}
-                </div>
-                {(v.xd.docs || []).map((d, $index) => {
-                  return (
-                    <div
-                      key={$index}
-                      style={css(
-                        "display:flex;align-items:center;gap:9px;padding:7px 9px;border:1px solid #F1ECED;border-radius:11px",
-                      )}
-                    >
-                      <span
-                        style={css(
-                          "font-family:'Material Symbols Rounded';font-size:18px;color:#6E6668",
-                        )}
-                      >
-                        {display(d.icon)}
-                      </span>
-                      <button
-                        className="om-f0f0ddd490"
-                        onClick={d.onView}
-                        style={css(
-                          "flex:1;min-width:0;border:0;background:transparent;text-align:left;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#1F1A1C;padding:0",
-                        )}
-                      >
-                        {display(d.name)}
-                      </button>
-                      <span style={css("font-size:11px;color:#8A8083")}>
-                        {display(d.size)}
-                      </span>
-                      <button
-                        className="om-ec4fb52db1"
-                        onClick={d.onRemove}
-                        title={translateUi("Remover")}
-                        style={css(
-                          "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
-                        )}
-                      >
-                        <span
-                          style={css(
-                            "font-family:'Material Symbols Rounded';font-size:16px",
-                          )}
-                        >
-                          {translateUi("delete")}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
-                {v.xd.noDocs ? (
-                  <div style={css("font-size:11px;color:#8A8083")}>
-                    {translateUi(
-                      "Sem documentos. Anexe a factura ou o comprovativo de pagamento.",
-                    )}
-                  </div>
-                ) : null}
-                <label
-                  className="om-68465076a1 om-121e9873ad"
-                  style={css(
-                    "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;font-weight:500;height:35px;padding:0 12px;font-size:11px;align-self:flex-start;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:16px",
-                    )}
-                  >
-                    {translateUi("attach_file")}
-                  </span>
-                  {translateUi("Anexar documento")}
-                  <input
-                    type="file"
-                    multiple={v.true}
-                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-                    onChange={v.xd.onAttach}
-                    style={css("display:none")}
-                  />
-                </label>
               </div>
               <label style={css("display:flex;flex-direction:column;gap:5px")}>
                 <span style={css("font-weight:600")}>
@@ -1254,6 +1090,7 @@ export function FinanceOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:83;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -1389,49 +1226,6 @@ export function FinanceOverlays({ v }) {
                   />
                 </label>
               </div>
-              <div style={css("display:flex;flex-direction:column;gap:7px")}>
-                {(v.xp.docs || []).map((d, $index) => {
-                  return (
-                    <div
-                      key={$index}
-                      style={css(
-                        "display:flex;align-items:center;gap:7px;font-size:11px",
-                      )}
-                    >
-                      <span
-                        style={css(
-                          "font-family:'Material Symbols Rounded';font-size:16px;color:#6E6668",
-                        )}
-                      >
-                        {translateUi("description")}
-                      </span>
-                      {display(d.name)}
-                    </div>
-                  );
-                })}
-                <label
-                  className="om-68465076a1 om-121e9873ad"
-                  style={css(
-                    "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;font-weight:500;height:35px;padding:0 12px;font-size:11px;align-self:flex-start;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                  )}
-                >
-                  <span
-                    style={css(
-                      "font-family:'Material Symbols Rounded';font-size:16px",
-                    )}
-                  >
-                    {translateUi("attach_file")}
-                  </span>
-                  {translateUi("Anexar comprovativo")}
-                  <input
-                    type="file"
-                    multiple={v.true}
-                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
-                    onChange={v.onXpFile}
-                    style={css("display:none")}
-                  />
-                </label>
-              </div>
               <div style={css("display:flex;justify-content:flex-end;gap:7px")}>
                 <button
                   className="om-68465076a1 om-121e9873ad"
@@ -1472,6 +1266,7 @@ export function FinanceOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:83;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}

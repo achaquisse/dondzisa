@@ -3,6 +3,7 @@ import { css } from "../style.ts";
 import { display } from "../components/render.ts";
 import { StudentPhoto } from "../components/StudentPhoto.tsx";
 import { ClassPage } from "./ClassPage.tsx";
+import { tabRow } from "../components/tabRow.ts";
 export function CoursesPage({ v }) {
   const { t: translateUi } = useTranslation();
   return v.isClassPage ? (
@@ -70,6 +71,7 @@ export function CoursesPage({ v }) {
           </div>
         </div>
         <div
+          className="m-kpis"
           style={css(
             "display:grid;grid-template-columns:repeat(auto-fit,minmax(123px,1fr));gap:11px",
           )}
@@ -94,9 +96,12 @@ export function CoursesPage({ v }) {
         </div>
       </div>
       <div
+        className="m-bar"
         style={css("display:flex;align-items:center;gap:11px;flex-wrap:wrap")}
       >
         <div
+          ref={tabRow}
+          className="m-seg"
           style={css(
             "display:inline-flex;gap:4px;padding:4px;background:#F1ECED;border-radius:999px",
           )}
@@ -106,6 +111,7 @@ export function CoursesPage({ v }) {
               <button
                 key={$index}
                 onClick={t.onClick}
+                aria-pressed={t.on}
                 style={css(
                   "border:0;background:" +
                     (t.bg ?? "") +
@@ -151,8 +157,9 @@ export function CoursesPage({ v }) {
           )}
         >
           <div style={css("overflow-x:auto")}>
-            <div style={css("min-width:718px")}>
+            <div className="m-table" style={css("min-width:718px")}>
               <div
+                className="m-head"
                 style={css(
                   "display:grid;grid-template-columns:2fr 1.6fr 1.3fr 1.2fr 1.4fr 28px;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                 )}
@@ -263,7 +270,7 @@ export function CoursesPage({ v }) {
                 return (
                   <div
                     key={$index}
-                    className="om-81b864554d"
+                    className="om-81b864554d m-row m-row-class"
                     role="button"
                     onClick={t.onClick}
                     title={translateUi("Ver alunos desta turma")}
@@ -371,6 +378,7 @@ export function CoursesPage({ v }) {
           </div>
           {v.cdtPg.has ? (
             <div
+              className="m-pager"
               style={css(
                 "display:flex;align-items:center;gap:11px;padding:11px 14px;flex-wrap:wrap;font-size:11px;color:#6E6668",
               )}
@@ -487,8 +495,9 @@ export function CoursesPage({ v }) {
             ) : null}
           </div>
           <div style={css("overflow-x:auto")}>
-            <div style={css("min-width:490px")}>
+            <div className="m-table" style={css("min-width:490px")}>
               <div
+                className="m-head-plain"
                 style={css(
                   "display:grid;grid-template-columns:2fr 1fr 2fr;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                 )}
@@ -501,12 +510,15 @@ export function CoursesPage({ v }) {
                 return (
                   <div
                     key={$index}
+                    className="m-row m-row-test"
                     style={css(
                       "display:grid;grid-template-columns:2fr 1fr 2fr;gap:11px;align-items:center;padding:12px 18px;border-bottom:1px solid #F4F0F1",
                     )}
                   >
                     <div style={css("font-weight:500")}>{display(t.type)}</div>
-                    <div>{display(t.qty)}</div>
+                    <div data-m-label={translateUi("Quantidade")}>
+                      {display(t.qty)}
+                    </div>
                     <div
                       style={css("display:flex;align-items:center;gap:11px")}
                     >
@@ -550,13 +562,18 @@ export function CoursesPage({ v }) {
       ) : null}
       {v.cdIsAlunos ? (
         <>
-          <div style={css("display:flex;gap:7px;flex-wrap:wrap")}>
+          <div
+            ref={tabRow}
+            className="m-chips"
+            style={css("display:flex;gap:7px;flex-wrap:wrap")}
+          >
             {(v.cdTurmaChips || []).map((f, $index) => {
               return (
                 <button
                   key={$index}
                   className="om-0882f375f4 om-121e9873ad"
                   onClick={f.onClick}
+                  aria-pressed={f.on}
                   style={css(
                     "border:1px solid " +
                       (f.bd ?? "") +
@@ -581,8 +598,9 @@ export function CoursesPage({ v }) {
             )}
           >
             <div style={css("overflow-x:auto")}>
-              <div style={css("min-width:630px")}>
+              <div className="m-table" style={css("min-width:630px")}>
                 <div
+                  className="m-head"
                   style={css(
                     "display:grid;grid-template-columns:2.4fr 2fr 1.2fr 1fr 28px;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                   )}
@@ -673,7 +691,7 @@ export function CoursesPage({ v }) {
                   return (
                     <button
                       key={$index}
-                      className="om-81b864554d"
+                      className="om-81b864554d m-row m-row-student"
                       onClick={s.onClick}
                       style={css(
                         "width:100%;display:grid;grid-template-columns:2.4fr 2fr 1.2fr 1fr 28px;gap:11px;align-items:center;padding:11px 18px;border:0;border-bottom:1px solid #F4F0F1;background:#fff;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background .18s ease",
@@ -759,6 +777,7 @@ export function CoursesPage({ v }) {
             </div>
             {v.cdsPg.has ? (
               <div
+                className="m-pager"
                 style={css(
                   "display:flex;align-items:center;gap:11px;padding:11px 14px;flex-wrap:wrap;font-size:11px;color:#6E6668",
                 )}
@@ -926,6 +945,8 @@ export function CoursesPage({ v }) {
           )}
         >
           <div
+            ref={tabRow}
+            className="m-seg"
             style={css(
               "display:inline-flex;gap:4px;padding:4px;background:#F1ECED;border-radius:999px",
             )}
@@ -935,6 +956,7 @@ export function CoursesPage({ v }) {
                 <button
                   key={$index}
                   onClick={t.onClick}
+                  aria-pressed={t.on}
                   style={css(
                     "border:0;background:" +
                       (t.bg ?? "") +
@@ -953,6 +975,32 @@ export function CoursesPage({ v }) {
               );
             })}
           </div>
+          {v.tfOwn ? (
+            <button
+              type="button"
+              onClick={v.tfOwn.onClick}
+              aria-pressed={v.tfOwn.on}
+              style={css(
+                "border:1px solid " +
+                  (v.tfOwn.on ? "#1F1A1C" : "#E3DCDE") +
+                  ";background:" +
+                  (v.tfOwn.on ? "#1F1A1C" : "#fff") +
+                  ";color:" +
+                  (v.tfOwn.on ? "#fff" : "#3D3538") +
+                  ";border-radius:999px;height:33px;padding:0 12px;cursor:pointer;font-weight:500;font-size:11px;display:inline-flex;align-items:center;gap:5px;transition:all .18s ease",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                style={css(
+                  "font-family:'Material Symbols Rounded';font-size:16px",
+                )}
+              >
+                co_present
+              </span>
+              {translateUi("As minhas turmas")}
+            </button>
+          ) : null}
           <div style={css("flex:1")} />
           <div
             style={css(
@@ -1034,8 +1082,9 @@ export function CoursesPage({ v }) {
           </div>
         </div>
         <div style={css("overflow-x:auto")}>
-          <div style={css("min-width:718px")}>
+          <div className="m-table" style={css("min-width:718px")}>
             <div
+              className="m-head"
               style={css(
                 "display:grid;grid-template-columns:2fr 1.6fr 1.3fr 1.2fr 1.4fr;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
               )}
@@ -1145,7 +1194,7 @@ export function CoursesPage({ v }) {
               return (
                 <div
                   key={$index}
-                  className="om-81b864554d"
+                  className="om-81b864554d m-row m-row-class"
                   role="button"
                   onClick={t.onOpen}
                   style={css(
@@ -1243,6 +1292,7 @@ export function CoursesPage({ v }) {
         </div>
         {v.turPg.has ? (
           <div
+            className="m-pager"
             style={css(
               "display:flex;align-items:center;gap:11px;padding:11px 14px;flex-wrap:wrap;font-size:11px;color:#6E6668",
             )}

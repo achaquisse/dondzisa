@@ -1,9 +1,11 @@
 import { classTabs, screenFromPath, screenPaths } from "./paths.ts";
 import type { createMockData } from "../data/mockData.ts";
+import { isMonth, monthCount } from "../data/periods.ts";
+import { currentMonth, currentYear } from "../data/today.ts";
 
-/** The tuition period the payments screen shows by default. */
-export const DEFAULT_PAY_FROM = "2026-01-01";
-export const DEFAULT_PAY_TO = "2026-12-31";
+/** The tuition period the payments screen shows by default: this year. */
+export const defaultPayFrom = () => currentYear() + "-01-01";
+export const defaultPayTo = () => currentYear() + "-12-31";
 
 /** Rows per page in lists unless the user picks another size. */
 export const DEFAULT_PAGE_SIZE = 25;
@@ -11,6 +13,8 @@ export const DEFAULT_PAGE_SIZE = 25;
 type NavigationState = Record<string, any>;
 type MockData = ReturnType<typeof createMockData>;
 
+// Each field: its name in the state, in the URL and its default value (a
+// function when it depends on today).
 const fields = {
   students: [
     ["q", "q", ""],
@@ -41,8 +45,8 @@ const fields = {
   payments: [
     ["payTab", "tab", "all"],
     // Due periods ("YYYY-MM") of the tuition listed.
-    ["pFrom", "from", DEFAULT_PAY_FROM],
-    ["pTo", "to", DEFAULT_PAY_TO],
+    ["pFrom", "from", defaultPayFrom],
+    ["pTo", "to", defaultPayTo],
     ["pq", "q", ""],
     ["pCourse", "course", "all"],
     ["pSort", "sort", "st"],
@@ -52,7 +56,9 @@ const fields = {
   ],
   expenses: [
     ["xTab", "tab", "month"],
-    ["xMonth", "month", 10],
+    // Month shown, "YYYY-MM", or the first of a period that goes to xMonthTo.
+    ["xMonth", "month", currentMonth],
+    ["xMonthTo", "until", ""],
     ["xq", "q", ""],
   ],
   settings: [
@@ -106,6 +112,8 @@ const tabValues = {
   settings: ["users", "roles", "profs", "catalog", "enrolment", "certificates"],
 };
 
+const valueOf = (fallback) =>
+  typeof fallback === "function" ? fallback() : fallback;
 const ids = (records, id) => records?.some((record) => record.id === id);
 const number = (value, fallback) =>
   /^\d+$/.test(value || "") ? Math.min(10000, Number(value)) : fallback;
@@ -125,7 +133,8 @@ export function readNavigation(
     pgs: {},
     xF: {},
   };
-  for (const [field, key, fallback] of fields[screen] || []) {
+  for (const [field, key, initial] of fields[screen] || []) {
+    const fallback = valueOf(initial);
     const value = params.get(key);
     state[field] =
       value === null
@@ -224,29 +233,27 @@ export function readNavigation(
       state.pTo +=
         "-" + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0");
     }
-    if (!day.test(state.pFrom)) state.pFrom = DEFAULT_PAY_FROM;
-    if (!day.test(state.pTo)) state.pTo = DEFAULT_PAY_TO;
+    if (!day.test(state.pFrom)) state.pFrom = defaultPayFrom();
+    if (!day.test(state.pTo)) state.pTo = defaultPayTo();
     if (state.pTo < state.pFrom) state.pTo = state.pFrom;
   }
   if (screen === "expenses") {
     if (!["month", "list", "rec", "rep"].includes(state.xTab))
       state.xTab = "month";
-    state.xMonth = Math.min(12, Math.max(1, state.xMonth));
-    for (const key of [
-      "cat",
-      "from",
-      "to",
-      "min",
-      "max",
-      "meth",
-      "docs",
-      "rec",
-    ])
+    // Older links carry only the month number, always of 2026.
+    if (/^\d{1,2}$/.test(state.xMonth))
+      state.xMonth = "2026-" + state.xMonth.padStart(2, "0");
+    if (!isMonth(state.xMonth)) state.xMonth = currentMonth();
+    // A period of up to five years.
+    if (
+      !isMonth(state.xMonthTo) ||
+      state.xMonthTo <= state.xMonth ||
+      monthCount({ from: state.xMonth, to: state.xMonthTo }) > 60
+    )
+      state.xMonthTo = "";
+    for (const key of ["cat", "from", "to", "min", "max", "meth", "rec"])
       if (params.has(`filter.${key}`))
-        state.xF[key] =
-          key === "docs"
-            ? params.get(`filter.${key}`) === "true"
-            : params.get(`filter.${key}`);
+        state.xF[key] = params.get(`filter.${key}`);
   }
   const modal = params.get("modal");
   const id = params.get("id");
@@ -358,7 +365,7 @@ export function writeNavigation(state: NavigationState): string {
       (field === "cwComp" && state.cwTab !== "avaliacoes")
     )
       continue;
-    if (state[field] != null && state[field] !== fallback)
+    if (state[field] != null && state[field] !== valueOf(fallback))
       params.set(key, String(state[field]));
   }
   for (const key of tables[screen] || []) {

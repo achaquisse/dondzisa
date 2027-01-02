@@ -1,10 +1,16 @@
+import type { ErrorCause } from "../data/errors.ts";
+import { ErrorCauseText } from "./ErrorCauseText.tsx";
+
 export function StatusScreen({
   message,
+  cause,
   action,
   onAction,
   role = "status",
 }: {
   message: string;
+  /** Why it failed, when `message` reports a failure. */
+  cause?: ErrorCause;
   action?: string;
   onAction?: () => void;
   role?: "status" | "alert";
@@ -25,6 +31,7 @@ export function StatusScreen({
         </span>
       )}
       <p>{message}</p>
+      {cause && <ErrorCauseText cause={cause} />}
       {action && onAction && (
         <button
           type="button"

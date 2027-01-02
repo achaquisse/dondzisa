@@ -6,11 +6,21 @@ import {
   parseNumber,
   textError,
 } from "../data/inputRules.ts";
+import {
+  expectedRecurring,
+  monthCount,
+  monthsOf,
+  periodLabel,
+  periodPresets,
+  shiftPeriod,
+} from "../data/periods.ts";
 import { safeFileName } from "../data/reportExport.ts";
+import { currentMonth, currentYear, shiftMonth } from "../data/today.ts";
+import { addDays } from "../data/tuition.ts";
 import type { Logic } from "../logic.ts";
 
 /**
- * Expenses screen (month, list, recurring) and the expense dialogs
+ * Expenses screen (summary of a period, list, recurring) and the expense dialogs
  * (new, history, detail, pay, cancel).
  *
  * Called by Logic.renderVals only while this part of the app is visible;
@@ -46,25 +56,68 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
 
   const xTab = S.xTab || "month";
   const xTabs = [
-    ["month", "Este mês", "calendar_month"],
+    ["month", "Resumo", "calendar_month"],
     ["list", "Todas as despesas", "list_alt"],
     ["rec", "Recorrentes", "autorenew"],
   ].map(([id, label, icon]) => ({
     label,
     icon,
     onClick: () => this.setState({ xTab: id }),
+    on: xTab === id,
     bg: xTab === id ? "#fff" : "transparent",
     fg: xTab === id ? "#1F1A1C" : "#6E6668",
     sh: xTab === id ? "0 1px 3px rgba(31,26,28,.12)" : "none",
   }));
-  // month
-  const xMo = S.xMonth || 10;
-  const inMoLive = XL.filter((e) => xm(e) === xMo && e.status !== "cancel"),
+  // summary: one month or a longer period
+  const nowMo = currentMonth(),
+    monthName = (m) => XMN[+m.slice(5, 7) - 1];
+  const xFrom = S.xMonth || nowMo,
+    xPeriod = { from: xFrom, to: S.xMonthTo || xFrom },
+    xOneMonth = xPeriod.from === xPeriod.to,
+    xIsNow = xOneMonth && xFrom === nowMo;
+  const xMonths = monthsOf(xPeriod),
+    xBefore = shiftPeriod(xPeriod, -1),
+    xAfter = shiftPeriod(xPeriod, 1);
+  // "Janeiro 2027", "Ago – Out 2026"; a whole year is only "2026".
+  const xPeriodIn = (p) =>
+    p.from === p.to
+      ? monthName(p.from) + " " + p.from.slice(0, 4)
+      : p.from.endsWith("-01") && monthCount(p) === 12
+        ? p.from.slice(0, 4)
+        : periodLabel(p, XMS);
+  const xPeriodL = (p) => xPeriodIn(p).replace(/^(\d{4})$/, "Ano $1");
+  const xShow = (p) =>
+    this.setState((s) => ({
+      xMonth: p.from,
+      xMonthTo: p.to === p.from ? "" : p.to,
+      // The list of paid expenses starts again at its first page.
+      pgs: { ...s.pgs, xmp: { ...((s.pgs || {}).xmp || {}), p: 0 } },
+    }));
+  const xPresets = periodPresets(live.map((e) => xm(e).slice(0, 4))).map(
+    (p) => {
+      const on = p.from === xPeriod.from && p.to === xPeriod.to;
+      return {
+        label: p.label,
+        on,
+        bg: on ? "#FDECEF" : "#fff",
+        bd: on ? "#F4A3B5" : "#E3DCDE",
+        fg: on ? "#B50F35" : "#3D3538",
+        onClick: () => xShow(p),
+      };
+    },
+  );
+  // Months still to come also count the recurring expenses to expect.
+  const xForecast = expectedRecurring(xMonths, XL, XR);
+  const inMoLive = [
+      ...live.filter((e) => xMonths.includes(xm(e))),
+      ...xForecast,
+    ],
     mPaid = inMoLive.filter((e) => e.status === "paid"),
     mOpen = inMoLive.filter((e) => e.status !== "paid");
   const overAll = XL.filter((e) => xst(e) === "overdue");
   const mTot = xSum(inMoLive),
-    pTot = xSum(live.filter((e) => xm(e) === xMo - 1)),
+    beforeMonths = monthsOf(xBefore),
+    pTot = xSum(live.filter((e) => beforeMonths.includes(xm(e)))),
     dPct = pTot ? Math.round(((mTot - pTot) / pTot) * 100) : 0;
   const xKpis = [
     [
@@ -97,10 +150,13 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       overAll.length ? "#FDECEF" : "#E6F4EC",
     ],
     [
-      "Total do mês",
+      xOneMonth ? "Total do mês" : "Total do período",
       fmt(mTot),
-      xMo > 1
-        ? (dPct >= 0 ? "+" : "−") + Math.abs(dPct) + "% face a " + XMN[xMo - 2]
+      pTot
+        ? (dPct >= 0 ? "+" : "−") +
+          Math.abs(dPct) +
+          "% face a " +
+          xPeriodIn(xBefore)
         : "—",
       "#1F1A1C",
       "functions",
@@ -118,16 +174,28 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
   const openAll = XL.filter(
     (e) => e.status === "due" || e.status === "expected",
   ).sort((a, b) => a.due.localeCompare(b.due));
+  const weekEnd = addDays(XT, 6),
+    moEnd = nowMo + "-31";
   const xGroups = [
-    ["Em atraso", openAll.filter((e) => e.due < XT), "#B50F35"],
+    ["Em atraso", openAll.filter((e) => xst(e) === "overdue"), "#B50F35"],
+    [
+      "Previstas por confirmar",
+      openAll.filter((e) => e.due < XT && xst(e) !== "overdue"),
+      "#8A4B00",
+    ],
     [
       "Hoje e esta semana",
-      openAll.filter((e) => e.due >= XT && e.due <= "2026-10-07"),
+      openAll.filter((e) => e.due >= XT && e.due <= weekEnd),
       "#1F1A1C",
     ],
     [
-      "Resto de Outubro",
-      openAll.filter((e) => e.due > "2026-10-07" && e.due <= "2026-10-31"),
+      "Resto de " + monthName(nowMo),
+      openAll.filter((e) => e.due > weekEnd && e.due <= moEnd),
+      "#1F1A1C",
+    ],
+    [
+      "Próximos meses",
+      openAll.filter((e) => e.due > weekEnd && e.due > moEnd),
       "#1F1A1C",
     ],
   ]
@@ -139,16 +207,15 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       n: l.length + (l.length === 1 ? " despesa" : " despesas"),
       items: l.map(xRow),
     }));
-  const novRec = XR.filter((r) => r.active);
+  const activeRec = XR.filter((r) => r.active);
   const xById = new Map(XL.map((e) => [e.id, e]));
-  const xMoKey = "2026-" + String(xMo).padStart(2, "0");
   const xmpP = this.remotePager(
     "xmp",
     "/expenses",
     {
       status: "paid",
-      due_date_from: xMoKey + "-01",
-      due_date_to: xMoKey + "-31",
+      due_date_from: xPeriod.from + "-01",
+      due_date_to: xPeriod.to + "-31",
       sort: "-paid_date,-amount",
     },
     (item) => xById.get(item.id),
@@ -193,7 +260,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       (!xF.min || e.amt >= +xF.min) &&
       (!xF.max || e.amt <= +xF.max) &&
       (!xF.meth || xF.meth === "all" || e.method === xF.meth) &&
-      (!xF.docs || e.docs.length) &&
       (!xF.rec ||
         xF.rec === "all" ||
         (xF.rec === "rec" ? !!e.recId : !e.recId)),
@@ -215,6 +281,7 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
         xSt: id,
         pgs: { ...s.pgs, xl: { ...((s.pgs || {}).xl || {}), p: 0 } },
       })),
+    on: xFst === id,
     bg: xFst === id ? "#FDECEF" : "transparent",
     fg: xFst === id ? "#B50F35" : "#6E6668",
   }));
@@ -231,7 +298,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       amount_min: xF.min || undefined,
       amount_max: xF.max || undefined,
       payment_method: xSel(xF.meth),
-      has_documents: xF.docs ? true : undefined,
       recurring: xSel(xF.rec) && (xF.rec === "rec" ? true : false),
       status: xSel(xFst),
       sort: this.sortParam(
@@ -257,22 +323,15 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     st: this.hd("xl", "st", "Estado", "date", "desc"),
   };
   const xFSet = (k) => (e) => {
-    const v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    const v = e.target.value;
     this.setState((s) => ({
       xF: { ...(s.xF || {}), [k]: v },
       pgs: { ...s.pgs, xl: { ...((s.pgs || {}).xl || {}), p: 0 } },
     }));
   };
-  const xFCount = [
-    "cat",
-    "from",
-    "to",
-    "min",
-    "max",
-    "meth",
-    "docs",
-    "rec",
-  ].filter((k) => xF[k] && xF[k] !== "all").length;
+  const xFCount = ["cat", "from", "to", "min", "max", "meth", "rec"].filter(
+    (k) => xF[k] && xF[k] !== "all",
+  ).length;
   const XMETH = [
     "Transferência",
     "Numerário",
@@ -288,10 +347,21 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     const isC = S.xH.type === "cat",
       r = isC ? null : XR.find((y) => y.id === S.xH.id),
       c = XC[isC ? S.xH.id : r.cat];
+    // The figures cover the last twelve months; the list below, everything.
+    const months = Array.from({ length: 12 }, (_, i) =>
+      shiftMonth(nowMo, i - 11),
+    );
     const l = XL.filter((e) => (isC ? e.cat === S.xH.id : e.recId === S.xH.id)),
-      ll = l.filter((e) => e.status !== "cancel");
-    const ms = XMN.slice(0, 10).map((_, i) =>
-        xSum(ll.filter((e) => xm(e) === i + 1)),
+      ll = l.filter((e) => e.status !== "cancel" && months.includes(xm(e)));
+    const ms = months.map((m) => xSum(ll.filter((e) => xm(e) === m))),
+      // The average counts from the first month with expenses.
+      nMs = Math.max(
+        1,
+        12 -
+          Math.max(
+            0,
+            ms.findIndex((v) => v > 0),
+          ),
       ),
       mx = Math.max(1, ...ms),
       lastP = ll
@@ -316,22 +386,23 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     xh = {
       title: isC ? c.label : r.title,
       sub: isC
-        ? "Histórico da categoria · 2026"
+        ? "Histórico da categoria · últimos 12 meses"
         : "Recorrente · mensal, dia " + r.day + " · " + r.supplier,
       icon: c.icon,
       bg: c.bg,
       fg: c.fg,
       kpis: [
-        ["Total 2026", fmt(xSum(ll))],
-        ["Média mensal", fmt(xSum(ll) / 10)],
+        ["Total", fmt(xSum(ll))],
+        ["Média mensal", fmt(xSum(ll) / nMs)],
         ["Nº de despesas", String(ll.length)],
         ["Último pagamento", lastP ? xfd(lastP.paid, true) : "—"],
       ].map(([k, v]) => ({ k, v })),
       bars: ms.map((v, i) => ({
-        label: XMS[i],
+        label: XMS[+months[i].slice(5, 7) - 1],
         h: Math.max(v ? 3 : 0, (v / mx) * 100) + "%",
         v: v ? xk(v) : "",
-        title: XMN[i] + ": " + fmt(v),
+        title:
+          monthName(months[i]) + " " + months[i].slice(0, 4) + ": " + fmt(v),
       })),
       rows: hp.rows.map(xRow),
       pg: hp.pg,
@@ -367,16 +438,16 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     const log = [
       {
         t: r
-          ? "Gerada automaticamente pela recorrência"
-          : "Registada por Yolanda Mabunda",
-        d: xfd(e.due < XT ? e.due : XT, true),
+          ? "Despesa recorrente · mensal, dia " + r.day
+          : "Despesa registada",
+        d: "",
         icon: r ? "autorenew" : "add_circle",
       },
     ];
     if (st === "due" || st === "overdue")
       log.push({
-        t: "Marcada como dívida · por pagar",
-        d: xfd(e.due < XT ? e.due : XT, true),
+        t: "Por pagar · vence a",
+        d: xfd(e.due, true),
         icon: "pending_actions",
       });
     if (st === "paid")
@@ -388,7 +459,7 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     if (st === "cancel")
       log.push({
         t: "Cancelada · " + (e.reason || "sem motivo"),
-        d: xfd(XT, true),
+        d: "",
         icon: "block",
       });
     xd = {
@@ -410,42 +481,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
         ["Referência", e.ref || "—"],
         ["Tipo", r ? "Recorrente · mensal, dia " + r.day : "Pontual"],
       ].map(([k, v]) => ({ k, v })),
-      docs: e.docs.map((d, i) => ({
-        name: d.name,
-        size: d.size,
-        icon: /\.(png|jpe?g|heic|webp)$/i.test(d.name)
-          ? "image"
-          : "description",
-        onView: () => this.say("A abrir " + d.name),
-        onRemove: () =>
-          xUpd(
-            e.id,
-            { docs: e.docs.filter((_, j) => j !== i) },
-            "Documento removido",
-          ),
-      })),
-      hasDocs: e.docs.length > 0,
-      noDocs: !e.docs.length,
-      nDocs: e.docs.length ? "(" + e.docs.length + ")" : "",
-      onAttach: (ev) => {
-        const fs = Array.from(ev.target.files || []) as File[];
-        if (!fs.length) return;
-        xUpd(
-          e.id,
-          {
-            docs: [
-              ...e.docs,
-              ...fs.map((f) => ({
-                name: f.name,
-                size: Math.max(1, Math.round(f.size / 1024)) + " KB",
-              })),
-            ],
-          },
-          fs.length +
-            (fs.length === 1 ? " documento anexado" : " documentos anexados"),
-        );
-        ev.target.value = "";
-      },
       notes: e.notes || "",
       onNotes: (ev) => {
         e.notes = ev.target.value;
@@ -493,7 +528,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
             ref: "",
             rec: false,
             day: "5",
-            docs: [],
             notes: "",
           },
         });
@@ -517,7 +551,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
         xn: {
           ...(s.xn || XN0),
           [k]: v,
-          _ocr: k === "title" || k === "amt" ? false : (s.xn || {})._ocr,
         },
       }));
     };
@@ -539,7 +572,7 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
   const recRows = XR.map((r) => {
     const c = XC[r.cat],
       inst = XL.filter((e) => e.recId === r.id),
-      cur = inst.find((e) => xm(e) === 10),
+      cur = inst.find((e) => xm(e) === nowMo),
       cs = cur ? xst(cur) : null,
       last = inst
         .filter((e) => e.status === "paid")
@@ -557,10 +590,10 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       hasCur: !!cur && r.active,
       curL: cur
         ? cs === "paid"
-          ? "Outubro · paga a " + xfd(cur.paid)
+          ? monthName(nowMo) + " · paga a " + xfd(cur.paid)
           : cs === "cancel"
-            ? "Outubro · cancelada"
-            : "Outubro · vence a " + xfd(cur.due)
+            ? monthName(nowMo) + " · cancelada"
+            : monthName(nowMo) + " · vence a " + xfd(cur.due)
         : "",
       curSt: cs ? XST[cs][0] : "",
       curBg: cs ? XST[cs][1] : "",
@@ -569,7 +602,16 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       last: last
         ? "Último: " + xfd(last.paid, true) + " · " + fmt(last.amt)
         : "Sem pagamentos",
-      ytd: fmt(xSum(inst.filter((e) => e.status === "paid"))),
+      ytd:
+        fmt(
+          xSum(
+            inst.filter(
+              (e) => e.status === "paid" && e.paid.startsWith(currentYear()),
+            ),
+          ),
+        ) +
+        " em " +
+        currentYear(),
       cur: cur
         ? xActs(cur)
         : { canPay: false, canDebt: false, canCancel: false },
@@ -594,18 +636,29 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     xIsList: xTab === "list",
     xIsRec: xTab === "rec",
     xIsRep: xTab === "rep",
-    xMonthL: XMN[xMo - 1] + " 2026",
-    xIsNow: xMo === 10,
-    xIsPast: xMo !== 10,
-    xPrevM: () => this.setState({ xMonth: Math.max(1, xMo - 1) }),
-    xNextM: () => this.setState({ xMonth: Math.min(10, xMo + 1) }),
-    xPrevOp: xMo <= 1 ? ".3" : "1",
-    xNextOp: xMo >= 10 ? ".3" : "1",
+    xPresets,
+    xMonthL: xPeriodL(xPeriod),
+    xMonthIn: xPeriodIn(xPeriod),
+    xOneMonth,
+    xIsNow,
+    xNowL: "Mês corrente · hoje " + xfd(XT),
+    xForecastL: xForecast.length
+      ? "Inclui " +
+        xForecast.length +
+        (xForecast.length === 1
+          ? " despesa recorrente prevista"
+          : " despesas recorrentes previstas")
+      : "",
+    // Each arrow moves by the length of the period: a month, six, a year.
+    xPrevM: () => xShow(xBefore),
+    xNextM: () => xShow(xAfter),
+    xPrevL: xPeriodL(xBefore),
+    xNextPeriodL: xPeriodL(xAfter),
     xKpis,
     xPaidPct: xPaidPct + "%",
-    xOpenPct: 100 - xPaidPct + "%",
+    xOpenPct: (mTot ? 100 - xPaidPct : 0) + "%",
     xProgL: fmt(xSum(mPaid)) + " pagos de " + fmt(mTot),
-    xProgN: xPaidPct + "% do mês liquidado",
+    xProgN: xPaidPct + (xOneMonth ? "% do mês" : "% do período") + " liquidado",
     xGroups,
     xNoGroups: !xGroups.length,
     xmpRows: xmpP.rows.map((e) => ({ ...xRow(e), method: e.method || "—" })),
@@ -614,8 +667,14 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     xmpN:
       mPaid.length + (mPaid.length === 1 ? " despesa paga" : " despesas pagas"),
     xmpEmpty: !mPaid.length,
-    xNovL: fmt(xSum(novRec)),
-    xNovN: novRec.length + " despesas recorrentes previstas para Novembro",
+    xNextL:
+      monthName(shiftMonth(nowMo, 1)) + " · previsão " + fmt(xSum(activeRec)),
+    xNextN:
+      activeRec.length +
+      (activeRec.length === 1
+        ? " despesa recorrente prevista para "
+        : " despesas recorrentes previstas para ") +
+      monthName(shiftMonth(nowMo, 1)),
     mCatRows,
     xNoCats: !mCats.length,
     xMoreCats: mCats.length > 7,
@@ -636,7 +695,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       min: xF.min || "",
       max: xF.max || "",
       meth: xF.meth || "all",
-      docs: !!xF.docs,
       rec: xF.rec || "all",
     },
     onXCat: xFSet("cat"),
@@ -645,7 +703,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
     onXMin: xFSet("min"),
     onXMax: xFSet("max"),
     onXMeth: xFSet("meth"),
-    onXDocs: xFSet("docs"),
     onXRec: xFSet("rec"),
     xMethOpts: XMETH,
     xFCount: xFCount ? String(xFCount) : "",
@@ -706,8 +763,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       ref: xp.ref,
       title: xpE ? xpE.title : "",
       sub: xpE ? (xpE.supplier || "") + " · vence a " + xfd(xpE.due, true) : "",
-      docs: (xp.docs || []).map((d) => ({ name: d.name })),
-      hasDocs: !!(xp.docs || []).length,
     },
     onXpAmt: xpSet("amt"),
     onXpDate: xpSet("date"),
@@ -735,7 +790,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
         amt: a,
         method: xp.method,
         ref: (xp.ref || "").trim(),
-        docs: [...e.docs, ...(xp.docs || [])],
       });
       this.setState((s) => ({ xPay: null, xv: (s.xv || 0) + 1 }));
       this.say("Pagamento confirmado · " + e.title + " · " + fmt(a));
@@ -766,16 +820,6 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
       recOn: !!xn.rec,
       isPaid: xn.state === "paid",
       isDue: xn.state === "due",
-      docs: (xn.docs || []).map((d, i) => ({
-        name: d.name,
-        size: d.size,
-        onRemove: () =>
-          this.setState((s) => ({
-            xn: { ...s.xn, docs: s.xn.docs.filter((_, j) => j !== i) },
-          })),
-      })),
-      hasDocs: !!(xn.docs || []).length,
-      titleBg: xn._ocr ? "#FFF8E8" : "#F5F2F3",
       icon: xnC.icon,
       cBg: xnC.bg,
       cFg: xnC.fg,
@@ -827,7 +871,7 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
           day: Math.min(28, Math.max(1, +xn.day || 1)),
           method: xn.method,
           vari: false,
-          start: 10,
+          start: +nowMo.slice(5, 7),
           active: true,
         });
       }
@@ -845,7 +889,7 @@ export function expensesView(this: Logic, ctx: Record<string, any>) {
         ref: paid ? xn.ref.trim() : "",
         status: paid ? "paid" : recId && due > XT ? "expected" : "due",
         recId,
-        docs: xn.docs || [],
+        docs: [],
         notes: xn.notes || "",
         reason: "",
         note: "",

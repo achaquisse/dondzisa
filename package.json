@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "node --test src/**/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "fonts:update": "node scripts/update-fonts.ts",
     "format:check": "prettier --check index.html vite.config.ts tsconfig.json src",
     "db:start": "supabase start -x studio",
     "db:stop": "supabase stop",
@@ -23,7 +24,7 @@
     "@supabase/supabase-js": "^2.119.0",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/react-query": "^5.104.1",
-    "axios": "^1.20.0",
+    "axios": "^1.23.0",
     "i18next": "^26.4.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
@@ -31,7 +32,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-i18next": "^17.0.15",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.8",
     "tailwindcss": "^4.3.3",
     "tesseract.js": "^7.0.0",
     "write-excel-file": "^4.1.1"
@@ -44,7 +45,13 @@
     "prettier": "^3.9.9",
     "supabase": "^3.0.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.2"
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^14.0.9"
+    }
   },
   "msw": {
     "workerDirectory": [

@@ -31,6 +31,15 @@ Feature: Academic flow in a new centre
     When I click "Estudantes" in the sidebar
     Then I should see the text "0 estudantes neste centro"
 
+  @TC-FLOW-ACA-016
+  Scenario: A centre has several managers, added and removed by the platform administrator
+    Given the centre "Centro E2E" has been created
+    When I give "Yolanda Mabunda" the role "Gestor principal" in the centre "Centro E2E"
+    Then the centre "Centro E2E" should show "Gestores principais · 2"
+    And the centre "Centro E2E" should show "Yolanda Mabunda"
+    When I remove "Yolanda Mabunda" as Gestor principal of the centre "Centro E2E"
+    Then the centre "Centro E2E" should show "Gestor principal Américo Chaquisse"
+
   @known-defect @TC-FLOW-ACA-003
   Scenario: The dashboard greets the administrator who signed in
     # The greeting is hard-coded: "Bom dia, Américo" for everyone who is not a teacher.

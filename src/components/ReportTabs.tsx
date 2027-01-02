@@ -1,9 +1,10 @@
 import { display } from "./render.ts";
+import { tabRow } from "./tabRow.ts";
 
 /** Tabs shared by Relatórios and its Mensalidades section (/payments). */
 export function ReportTabs({ v }) {
   return (
-    <div role="tablist" className="report-tabs">
+    <div ref={tabRow} role="tablist" className="report-tabs">
       {(v.repTabs || []).map((tab) => (
         <button
           key={tab.label}

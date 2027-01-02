@@ -1,6 +1,5 @@
 // Values shared by the view model (logic.ts) and the per-screen view builders.
 
-export const TODAY_ISO = "2026-10-01";
 // Identity documents are OCR-read; heavier JPEG compression loses characters.
 export const DOCUMENT_JPEG_QUALITY = 0.95;
 

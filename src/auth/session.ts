@@ -67,13 +67,16 @@ export function writeAccessToken(
   } catch {}
 }
 
+/** The first of `lastSlugs` the user still has, otherwise their first centre. */
 export function pickCentre(
   centres: AuthCentre[],
-  lastSlug: string | null,
+  ...lastSlugs: (string | null | undefined)[]
 ): AuthCentre | null {
-  return (
-    centres.find((centre) => centre.slug === lastSlug) ?? centres[0] ?? null
-  );
+  for (const slug of lastSlugs) {
+    const last = centres.find((centre) => centre.slug === slug);
+    if (last) return last;
+  }
+  return centres[0] ?? null;
 }
 
 export function appRoleFor(centreRole: string) {

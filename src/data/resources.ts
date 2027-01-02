@@ -291,6 +291,31 @@ function operationCollection(
   };
 }
 
+const waiverMapper = createMapper({ at: "waived_at", by: "waived_by_name" });
+
+/**
+ * Cancelled charges: the reasons are in `cancelled`; when, by whom and with
+ * what note each one was cancelled, in `cancelMeta`.
+ */
+const waivedChargesCollection: Collection = {
+  ...operationCollection("waived-charges", "cancelled", { field: "reason" }),
+  extract: ({ operations }) =>
+    Object.entries(operations.cancelled ?? {}).map(([id, reason]) => ({
+      ...waiverMapper.toWire(operations.cancelMeta?.[id] ?? {}),
+      reason,
+      id,
+    })),
+  apply: ({ operations }, items) => {
+    delete operations.cancelled;
+    delete operations.cancelMeta;
+    for (const { id, reason, ...meta } of items) {
+      (operations.cancelled ??= {})[id] = reason;
+      if (Object.keys(meta).length)
+        (operations.cancelMeta ??= {})[id] = waiverMapper.fromWire(meta);
+    }
+  },
+};
+
 const classFields: FieldMap = {
   sd: "start_date",
   ed: "end_date",
@@ -440,6 +465,27 @@ export const COLLECTIONS: readonly Collection[] = [
     {},
     { required: ["name"], idPrefix: "room" },
   ),
+  // Before the classes, which may be assigned to somebody just invited: the
+  // invitation gets its id from the server first.
+  listCollection(
+    "user-invitations",
+    "admin",
+    "invites",
+    {
+      role: "role_id",
+      centre: "centre_id",
+      sent: "sent_at",
+      // Written by the server when the invitation is emailed.
+      emailed: "emailed_at",
+      by: "invited_by_name",
+    },
+    {
+      prepend: true,
+      required: ["email"],
+      idPrefix: "i",
+      centreField: "centre_id",
+    },
+  ),
   classesCollection,
   listCollection(
     "students",
@@ -474,30 +520,13 @@ export const COLLECTIONS: readonly Collection[] = [
     "users",
     {
       cen: "centre_roles",
-      last: "last_seen_label",
+      last: "last_login_at",
       mfa: "mfa_enabled",
       auth: "sign_in_method",
       created: "created_label",
       pwChanged: "password_changed_label",
     },
     { required: ["email"], scope: "organisation", idPrefix: "u" },
-  ),
-  listCollection(
-    "user-invitations",
-    "admin",
-    "invites",
-    {
-      role: "role_id",
-      centre: "centre_id",
-      sent: "sent_label",
-      by: "invited_by_name",
-    },
-    {
-      prepend: true,
-      required: ["email"],
-      idPrefix: "i",
-      centreField: "centre_id",
-    },
   ),
   listCollection(
     "audit-events",
@@ -541,6 +570,21 @@ export const COLLECTIONS: readonly Collection[] = [
       preload: false,
     },
   ),
+  // Before the expenses, which name it: a new one gets its id first.
+  listCollection(
+    "recurring-expenses",
+    "finance",
+    "R",
+    {
+      cat: "category",
+      amt: { wire: "amount", ...money },
+      day: "day_of_month",
+      method: "payment_method",
+      vari: "variable_amount",
+      start: "start_month",
+    },
+    { idPrefix: "r" },
+  ),
   listCollection(
     "expenses",
     "finance",
@@ -556,20 +600,6 @@ export const COLLECTIONS: readonly Collection[] = [
       recId: { wire: "recurring_expense_id", ...optional },
     },
     { idPrefix: "x" },
-  ),
-  listCollection(
-    "recurring-expenses",
-    "finance",
-    "R",
-    {
-      cat: "category",
-      amt: { wire: "amount", ...money },
-      day: "day_of_month",
-      method: "payment_method",
-      vari: "variable_amount",
-      start: "start_month",
-    },
-    { idPrefix: "r" },
   ),
   operationCollection("student-enrollments", "enr", {
     field: "enrollments",
@@ -604,7 +634,7 @@ export const COLLECTIONS: readonly Collection[] = [
       gross: { wire: "charged_amount", ...money },
     },
   }),
-  operationCollection("waived-charges", "cancelled", { field: "reason" }),
+  waivedChargesCollection,
   operationCollection("charge-discounts", "disc", {
     spread: {
       pct: "discount_percent",

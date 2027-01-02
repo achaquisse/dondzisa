@@ -11,11 +11,13 @@ export function ReportsPage({ v }) {
       )}
     >
       <div
+        className="m-bar"
         style={css("display:flex;gap:7px;flex-wrap:wrap;align-items:center")}
       >
         <ReportTabs v={v} />
         <div style={css("flex:1")} />
         <div
+          className="m-tools"
           style={css("display:flex;gap:7px;align-items:center;flex-wrap:wrap")}
         >
           <div className="range-pop">
@@ -68,7 +70,6 @@ export function ReportsPage({ v }) {
                       <input
                         type="month"
                         value={v.repDraftFrom}
-                        max={v.repRangeMax}
                         onChange={v.onRepDraft("from")}
                       />
                     </label>
@@ -77,7 +78,6 @@ export function ReportsPage({ v }) {
                       <input
                         type="month"
                         value={v.repDraftTo}
-                        max={v.repRangeMax}
                         onChange={v.onRepDraft("to")}
                       />
                     </label>
@@ -128,6 +128,7 @@ export function ReportsPage({ v }) {
       {v.repIsDesp ? (
         <>
           <div
+            className="m-filters"
             style={css(
               "display:flex;align-items:center;gap:7px;flex-wrap:wrap",
             )}
@@ -194,6 +195,7 @@ export function ReportsPage({ v }) {
             </button>
           </div>
           <div
+            className="m-kpis"
             style={css(
               "display:grid;grid-template-columns:repeat(auto-fit,minmax(184px,1fr));gap:12px",
             )}
@@ -362,8 +364,9 @@ export function ReportsPage({ v }) {
                 </div>
               </div>
               <div style={css("overflow-x:auto")}>
-                <div style={css("min-width:455px")}>
+                <div className="m-table" style={css("min-width:455px")}>
                   <div
+                    className="m-head-plain"
                     style={css(
                       "display:grid;grid-template-columns:minmax(0,2.2fr) 1fr 1fr 56px;gap:9px;padding:9px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                     )}
@@ -379,7 +382,7 @@ export function ReportsPage({ v }) {
                     return (
                       <button
                         key={$index}
-                        className="om-81b864554d"
+                        className="om-81b864554d m-row m-row-category"
                         onClick={c.onClick}
                         style={css(
                           "width:100%;display:grid;grid-template-columns:minmax(0,2.2fr) 1fr 1fr 56px;gap:9px;align-items:center;padding:9px 18px;border:0;border-bottom:1px solid #F4F0F1;background:#fff;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:background .15s ease",
@@ -448,7 +451,10 @@ export function ReportsPage({ v }) {
                         <div style={css("font-weight:600;font-size:11px")}>
                           {display(c.sumL)}
                         </div>
-                        <div style={css("font-size:11px;color:#4A4245")}>
+                        <div
+                          data-m-label={translateUi("Média/mês")}
+                          style={css("font-size:11px;color:#4A4245")}
+                        >
                           {display(c.avg)}
                         </div>
                         <div
@@ -617,6 +623,7 @@ export function ReportsPage({ v }) {
       {v.repIsStd ? (
         <div style={css("display:flex;flex-direction:column;gap:18px")}>
           <div
+            className="m-kpis"
             style={css(
               "display:grid;grid-template-columns:repeat(auto-fit,minmax(166px,1fr));gap:12px",
             )}
@@ -683,6 +690,18 @@ export function ReportsPage({ v }) {
                     />
                     {display(v.repLegB)}
                   </span>
+                  {v.repHasForecast ? (
+                    <span
+                      style={css("display:flex;align-items:center;gap:5px")}
+                    >
+                      <span
+                        style={css(
+                          "width:9px;height:9px;border-radius:3px;background:#F4A0B2",
+                        )}
+                      />
+                      {translateUi("Mais claro: previsto")}
+                    </span>
+                  ) : null}
                 </div>
               </div>
               <div
@@ -710,14 +729,16 @@ export function ReportsPage({ v }) {
                           style={css(
                             "width:42%;max-width:21px;height:" +
                               (m.hA ?? "") +
-                              ";background:#E8183F;border-radius:5px 5px 2px 2px",
+                              ";background:#E8183F;border-radius:5px 5px 2px 2px;opacity:" +
+                              (m.soft ? ".4" : "1"),
                           )}
                         />
                         <div
                           style={css(
                             "width:42%;max-width:21px;height:" +
                               (m.hB ?? "") +
-                              ";background:#DCD2D4;border-radius:5px 5px 2px 2px",
+                              ";background:#DCD2D4;border-radius:5px 5px 2px 2px;opacity:" +
+                              (m.soft ? ".5" : "1"),
                           )}
                         />
                       </div>
@@ -737,6 +758,11 @@ export function ReportsPage({ v }) {
               <div style={css("font-weight:600;font-size:14px")}>
                 {display(v.repBreakTitle)}
               </div>
+              {!(v.repBreak || []).length ? (
+                <div style={css("color:#6E6668;font-size:12px")}>
+                  {translateUi("Sem dados para o período.")}
+                </div>
+              ) : null}
               {(v.repBreak || []).map((b, $index) => {
                 return (
                   <div
@@ -819,8 +845,9 @@ export function ReportsPage({ v }) {
               {display(v.repTableTitle)}
             </div>
             <div style={css("overflow-x:auto")}>
-              <div style={css("min-width:560px")}>
+              <div className="m-table" style={css("min-width:560px")}>
                 <div
+                  className="m-head-plain"
                   style={css(
                     "display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                   )}
@@ -833,15 +860,23 @@ export function ReportsPage({ v }) {
                   return (
                     <div
                       key={$index}
+                      className="m-row m-row-report"
                       style={css(
                         "display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr;gap:11px;padding:11px 18px;border-bottom:1px solid #F4F0F1;align-items:center",
                       )}
                     >
                       <div style={css("font-weight:500")}>{display(r.a)}</div>
-                      <div>{display(r.b)}</div>
-                      <div>{display(r.c)}</div>
-                      <div>{display(r.d)}</div>
+                      <div data-m-label={display(v.repCols[1])}>
+                        {display(r.b)}
+                      </div>
+                      <div data-m-label={display(v.repCols[2])}>
+                        {display(r.c)}
+                      </div>
+                      <div data-m-label={display(v.repCols[3])}>
+                        {display(r.d)}
+                      </div>
                       <div
+                        data-m-label={display(v.repCols[4])}
                         style={css(
                           "color:" + (r.eFg ?? "") + ";font-weight:500",
                         )}

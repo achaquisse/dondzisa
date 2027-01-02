@@ -1,4 +1,9 @@
-import { classInPeriod, studentListStatus } from "../data/listViews.ts";
+import {
+  classInPeriod,
+  enrolledYears,
+  studentListStatus,
+} from "../data/listViews.ts";
+import { currentYear } from "../data/today.ts";
 import type { Logic } from "../logic.ts";
 
 /**
@@ -12,7 +17,6 @@ export function studentsView(this: Logic, ctx: Record<string, any>) {
 
   const anyTurma = (id) => allTurmas.find((t) => t.id === id) || this.turma(id);
   const ql = S.q.trim().toLowerCase();
-  const yearOf = (s) => (+s.code.slice(3) >= 1300 ? "2026" : "2025");
   const stT = S.stuTurma || "all",
     stY = S.stuYear || "all",
     sDir = S.sortDir || "asc";
@@ -36,7 +40,7 @@ export function studentsView(this: Logic, ctx: Record<string, any>) {
       (stY === "all" ||
         (isRange
           ? s.turmas.some((id) => classInPeriod(anyTurma(id), stFrom, stTo))
-          : yearOf(s) === stY)) &&
+          : enrolledYears(s).includes(stY))) &&
       (!ql || (s.name + s.code + (s.bi || "")).toLowerCase().includes(ql)),
   );
   const stuRowsSrc = stuOthers.filter(
@@ -122,6 +126,11 @@ export function studentsView(this: Logic, ctx: Record<string, any>) {
     stuHd,
     stuTurma: stT,
     stuYear: stY,
+    // The years with enrolments, and always the current one; newest first.
+    stuYearOpts: [...new Set([currentYear(), ...visStu.flatMap(enrolledYears)])]
+      .sort()
+      .reverse()
+      .map((year) => ({ id: year, label: "Inscritos em " + year })),
     stuTurmaOpts: myT
       .filter((t) => turmaInYear(t, stY))
       .map((t) => ({

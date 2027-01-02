@@ -17,6 +17,8 @@ export type ActionMenuItem = {
 };
 
 const ICON = "font-family:'Material Symbols Rounded';line-height:1";
+/** Widest the menu gets, in px. */
+const MENU_WIDTH = 320;
 
 /**
  * A button that opens a list of actions (the profile's "Acções" and the
@@ -43,20 +45,26 @@ export function ActionMenu({
   const [place, setPlace] = useState<{
     top?: number;
     bottom?: number;
-    right: number;
+    left?: number;
+    right?: number;
   } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const measure = () => {
     const rect = root.current?.getBoundingClientRect();
     if (!rect) return;
-    const right = Math.max(8, window.innerWidth - rect.right);
+    // Lined up with the button's right edge, or with its left edge when the
+    // menu would not fit on that side (phones).
+    const side =
+      rect.right < MENU_WIDTH
+        ? { left: Math.max(8, rect.left) }
+        : { right: Math.max(8, window.innerWidth - rect.right) };
     // Opens upwards when there is no room below.
     const below = window.innerHeight - rect.bottom;
     setPlace(
       below < 64 + items.length * 40 && rect.top > below
-        ? { bottom: window.innerHeight - rect.top + 6, right }
-        : { top: rect.bottom + 6, right },
+        ? { bottom: window.innerHeight - rect.top + 6, ...side }
+        : { top: rect.bottom + 6, ...side },
     );
   };
   const toggle = () => {
@@ -135,9 +143,12 @@ export function ActionMenu({
                   (place.top !== undefined
                     ? "top:" + place.top + "px"
                     : "bottom:" + place.bottom + "px") +
-                  ";right:" +
-                  place.right +
-                  "px;z-index:200;min-width:230px;max-width:min(320px,calc(100vw - 32px));background:#fff;border:1px solid #ECE7E8;border-radius:16px;box-shadow:0 18px 40px -16px rgba(31,26,28,.35);padding:6px;display:flex;flex-direction:column;animation:pop .18s cubic-bezier(.2,.8,.2,1) backwards",
+                  (place.left !== undefined
+                    ? ";left:" + place.left
+                    : ";right:" + place.right) +
+                  "px;z-index:200;min-width:230px;max-width:min(" +
+                  MENU_WIDTH +
+                  "px,calc(100vw - 32px));background:#fff;border:1px solid #ECE7E8;border-radius:16px;box-shadow:0 18px 40px -16px rgba(31,26,28,.35);padding:6px;display:flex;flex-direction:column;animation:pop .18s cubic-bezier(.2,.8,.2,1) backwards",
               )}
             >
               {items.map((item) => (

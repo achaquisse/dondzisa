@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "../style.ts";
+import { currentYear } from "../data/today.ts";
 
 const INPUT =
   "height:38px;border:1px solid #ECE7E8;background:#F7F4F5;border-radius:12px;padding:0 11px;width:100%;font:inherit;font-size:12px";
@@ -162,7 +163,9 @@ export function ReceiptIssuerSettings({ ri }: { ri: Record<string, any> }) {
           )}
         >
           RECIBO
-          <div style={css("color:#1F1A1C;font-size:12px")}>Nº 2026/…</div>
+          <div style={css("color:#1F1A1C;font-size:12px")}>
+            Nº {currentYear()}/…
+          </div>
         </div>
       </div>
 

@@ -21,10 +21,22 @@ class PaymentsPage {
     I.waitForText("Registar pagamento", 5);
   }
 
+  /** The rows of the fees `student` still has to pay. */
+  unpaidRow(student) {
+    return `main div:has(> button:has-text("${student}")):has(button:text-is("Pagar"))`;
+  }
+
+  /** Mais acções → Anular cobrança. */
+  cancelFeeOf(student, reason) {
+    I.click({ pw: `${this.unpaidRow(student)} >> role=button[name="Mais acções"s] >> nth=0` });
+    I.click({ pw: 'role=menuitem[name="Anular cobrança"]' });
+    I.waitForText("O valor deixa de ser cobrado ao estudante", 5);
+    I.selectOption({ pw: "label:has-text('Motivo') select" }, reason);
+    I.clickLastButtonExactly("Anular cobrança");
+  }
+
   openPaymentDialogFor(student) {
-    I.click({
-      pw: `main div:has(> button:has-text("${student}")):has(button:text-is("Pagar")) >> role=button[name="Pagar"s] >> nth=0`,
-    });
+    I.click({ pw: `${this.unpaidRow(student)} >> role=button[name="Pagar"s] >> nth=0` });
     I.waitForText("Registar pagamento", 5);
     I.waitForText(student, 5);
   }

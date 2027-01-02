@@ -12,7 +12,14 @@ export type AuthCentre = {
 };
 
 export type GoogleSignInResult =
-  | { status: "ok"; user: AuthUser; centres: AuthCentre[]; admin?: boolean }
+  | {
+      status: "ok";
+      user: AuthUser;
+      centres: AuthCentre[];
+      admin?: boolean;
+      /** The centre the user was last in, on any device. */
+      lastCentre?: string | null;
+    }
   | { status: "not_associated"; email: string };
 
 type UserRecord = {

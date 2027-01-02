@@ -115,11 +115,11 @@ test("report, settings and finance locations restore tabs, filters and modals", 
   const expenses = roundTrip({
     screen: "expenses",
     xTab: "list",
-    xF: { docs: true, cat: "serv" },
+    xF: { meth: "M-Pesa", cat: "serv" },
     xDet: "e1",
   });
   assert.equal(expenses.xTab, "list");
-  assert.equal(expenses.xF.docs, true);
+  assert.equal(expenses.xF.meth, "M-Pesa");
   assert.equal(expenses.xF.cat, "serv");
   assert.equal(expenses.xDet, "e1");
   const payments = roundTrip({

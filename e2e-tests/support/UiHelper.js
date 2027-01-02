@@ -134,12 +134,33 @@ class UiHelper extends Helper {
   }
 
   /**
-   * The main menu: the modules that fit in the top bar, then "Mais" with the
-   * rest. Returns the labels of every module, in order.
+   * The main menu: the modules that fit, then "Mais" with the rest. It is in
+   * the top bar or, on phones, at the bottom of the screen (after "Início").
    */
-  async moduleLabels() {
+  async mainMenu() {
     const nav = this.page.getByRole("navigation", { name: "Menu principal" });
     await nav.waitFor({ state: "visible" });
+    const bottom = (await nav.getAttribute("class")).includes("bottomnav");
+    return bottom
+      ? {
+          tabs: nav.locator("> button.bottomnav-tab:not(.bottomnav-more)"),
+          home: true,
+          more: nav.locator(".bottomnav-more"),
+          rest: nav.locator(".bottomnav-sheet"),
+          scrim: nav.locator(".bottomnav-scrim"),
+        }
+      : {
+          tabs: nav.locator("> button.topnav-tab"),
+          home: false,
+          more: nav.locator(".topnav-more"),
+          rest: nav.locator(".topnav-menu-more"),
+          scrim: nav.locator(".topnav-scrim"),
+        };
+  }
+
+  /** The labels of every module in the main menu, in order. */
+  async moduleLabels() {
+    const menu = await this.mainMenu();
     // Strip the icon ligature before the label and the alert count after it.
     const clean = (labels) =>
       labels.map((label) =>
@@ -148,13 +169,12 @@ class UiHelper extends Helper {
           .replace(/\s*\d+\+?$/, "")
           .trim(),
       );
-    const shown = clean(await nav.locator("> button.topnav-tab").allInnerTexts());
-    const more = nav.locator(".topnav-more");
-    if (!(await more.count())) return shown;
-    await more.click();
-    const rest = clean(await nav.locator(".topnav-menu-more button").allInnerTexts());
+    const shown = clean(await menu.tabs.allInnerTexts()).slice(menu.home ? 1 : 0);
+    if (!(await menu.more.count())) return shown;
+    await menu.more.click();
+    const rest = clean(await menu.rest.locator("button").allInnerTexts());
     // Close the menu again by clicking outside it.
-    await this.page.locator(".topnav-scrim").first().click();
+    await menu.scrim.click({ position: { x: 5, y: 5 } });
     return [...shown, ...rest];
   }
 
@@ -165,15 +185,11 @@ class UiHelper extends Helper {
   async clickSidebarItem(label) {
     // The dashboard ("Início") is reached through the brand.
     if (label === "Início") return this.page.locator(".topnav-brand").click();
-    const nav = this.page.getByRole("navigation", { name: "Menu principal" });
-    await nav.waitFor({ state: "visible" });
-    const inline = nav.locator("> button.topnav-tab").filter({ hasText: label });
+    const menu = await this.mainMenu();
+    const inline = menu.tabs.filter({ hasText: label });
     if (await inline.count()) return inline.first().click();
-    await nav.locator(".topnav-more").click();
-    await nav
-      .locator(".topnav-menu-more")
-      .getByRole("button", { name: label })
-      .click();
+    await menu.more.click();
+    await menu.rest.getByRole("button", { name: label }).click();
   }
 
   async fillByPlaceholder(placeholder, value) {
@@ -306,12 +322,52 @@ class UiHelper extends Helper {
     await this.page.locator('html[data-save-state="idle"]').waitFor({ timeout: seconds * 1000 });
   }
 
-  /** In the user detail dialog, the role select sits next to the centre's slug. */
-  async selectUserCentreRole(slug, role) {
-    const select = this.page.locator(
-      `xpath=//*[contains(text(),"${slug}")]/ancestor::*[.//select][1]//select`,
+  /**
+   * Sets up the email of a centre as /administrator does, without leaving the
+   * page: the demo API forgets the credentials when the page is loaded again.
+   */
+  async setUpCentreEmail(centre, sender) {
+    const statuses = await this.page.evaluate(
+      async ([slug, from]) => {
+        const path = `/api/admin/centres/${slug}/receipt-delivery`;
+        const put = async (url, body) =>
+          (
+            await fetch(url, {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${sessionStorage.getItem("omni_access_token_v1") || localStorage.getItem("omni_access_token_v1")}`,
+              },
+              body: JSON.stringify(body),
+            })
+          ).status;
+        return [
+          await put(path, { email_from: from, whatsapp_from: "" }),
+          await put(`${path}/credentials/resend`, { api_key: "re_123456789abcd" }),
+        ];
+      },
+      [centre, sender],
     );
-    await select.selectOption({ label: role });
+    assert.deepEqual(statuses, [200, 200]);
+  }
+
+  /** In the user detail dialog, the centres listed: those the user has access to. */
+  async seeUserCentres(slugs) {
+    await this.page.waitForFunction(
+      (expected) =>
+        [...document.querySelectorAll('[data-testid="user-centre"]')]
+          .map((row) => row.getAttribute("data-centre"))
+          .sort()
+          .join() === expected,
+      [...slugs].sort().join(),
+      { timeout: 5000 },
+    );
+  }
+
+  /** In the user detail dialog, the role in one of the centres listed. */
+  async selectUserCentreRole(slug, role) {
+    const row = this.page.locator(`[data-testid="user-centre"][data-centre="${slug}"]`);
+    await row.locator("select").selectOption({ label: role });
   }
 
   /** Date inputs need Playwright's fill: typing goes through the locale's dd/mm/yyyy mask. */
@@ -431,6 +487,32 @@ class UiHelper extends Helper {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     assert.ok(overflow <= 1, `Page overflows horizontally by ${overflow}px`);
+  }
+
+  /** On phones the lists fit the screen, without a table to scroll sideways. */
+  async seeListsFitTheScreen(css) {
+    const lists = this.page.locator(css);
+    await lists.first().waitFor({ state: "visible" });
+    const cut = await lists.evaluateAll((all) =>
+      all
+        .filter((list) => list.getBoundingClientRect().right > window.innerWidth + 1)
+        .map((list) => list.className),
+    );
+    assert.deepEqual(cut, [], "Lists wider than the screen");
+  }
+
+  /** Makes the browser offer the installation, as Chrome does on its own. */
+  async offerInstallation() {
+    await this.page.addInitScript(() => {
+      window.addEventListener("load", () => {
+        const event = new Event("beforeinstallprompt", { cancelable: true });
+        event.prompt = async () => {
+          document.documentElement.dataset.installDialog = "open";
+        };
+        event.userChoice = Promise.resolve({ outcome: "accepted" });
+        window.dispatchEvent(event);
+      });
+    });
   }
 }
 

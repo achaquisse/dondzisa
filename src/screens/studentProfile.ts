@@ -1,4 +1,5 @@
-import { BLANK_TURMA, TODAY_ISO } from "./shared.ts";
+import { BLANK_TURMA } from "./shared.ts";
+import { receiptNumber, todayIso, todayLabel } from "../data/today.ts";
 import {
   ADULT_AGE,
   ageOn,
@@ -26,9 +27,11 @@ import {
   assessmentValues,
   attendanceSessions,
   attendanceSummary,
+  classEnrolmentStatus,
 } from "../data/studentProfileViews.ts";
 import { appliedDiscount, discountLabel } from "../data/discounts.ts";
 import { dataUrlPayload } from "../data/imageCapture.ts";
+import { nowInstant } from "../data/intl.ts";
 import { isoLabel } from "../data/tuition.ts";
 import {
   cancelledEnrolmentYears,
@@ -147,6 +150,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
           (tuition.length - paidCount) +
           " por pagar"
         : undefined,
+    on: S.tab === id,
     onClick: () => this.setState({ tab: id }),
     fg: S.tab === id ? "#B50F35" : "#6E6668",
     bd: S.tab === id ? "#D9123F" : "transparent",
@@ -178,7 +182,6 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
       actReason: "",
       actNote: "",
       actTo: "",
-      actRefund: true,
     });
   const ESt = {
     active: ["Activa", "#E6F4EC", "#1E6B43"],
@@ -206,7 +209,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         stFg: m[2],
         fg: on ? "#1F1A1C" : "#8A8083",
         classId: e.id,
-        current: curTurmaIds.has(e.id),
+        status: classEnrolmentStatus(e.id, [e], curTurmaIds),
         dropped: e.st === "dropped",
         cancelled: e.st === "cancelled",
         date: e.date,
@@ -270,9 +273,14 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     const index = academic.findIndex((entry) => entry.class_id === classId);
     return index >= 0 ? pHistory[index].result : "";
   };
-  const pEnrolActive = pEnrol.filter(
-    (e) => !e.dropped && !e.cancelled && e.current,
-  );
+  const statusIn = (entry: studentProfile.AcademicHistoryEntry) =>
+    classEnrolmentStatus(
+      entry.class_id,
+      enr,
+      curTurmaIds,
+      entry.enrollment?.status,
+    );
+  const pEnrolActive = pEnrol.filter((e) => e.status === "active");
   const HSt = {
     dropped: ["Desistente", "#FFF0D9", "#8A4B00"],
     cancelled: ["Anulada", "#ECE7E8", "#6E6668"],
@@ -301,7 +309,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
           "enr-" + e.classId,
           e.name + " · " + e.start5,
           e.course + " · " + e.period,
-          e.dropped ? "dropped" : e.cancelled ? "cancelled" : "done",
+          e.status,
           {
             note: e.dropped
               ? "Desistiu a " + e.date + " · " + e.reason
@@ -327,13 +335,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
           ]
             .filter(Boolean)
             .join(" · ") || "—",
-          enr.some((e) => e.fromId === entry.class_id)
-            ? "transferred"
-            : entry.enrollment?.status === "dropped"
-              ? "dropped"
-              : entry.enrollment?.status === "cancelled"
-                ? "cancelled"
-                : "done",
+          statusIn(entry),
           { result: resultOf(entry.class_id) },
         ),
       ),
@@ -443,8 +445,8 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
   const confirmMulti = () => {
     if (isProf || !selected.length) return;
     const me = this.aData().users.find((u) => u.id === S.meU);
-    const no = "2026/" + (S.rc ?? 1);
-    const date = "01 Out 2026";
+    const no = receiptNumber(S.rc);
+    const date = todayLabel();
     const by = me?.name || "—";
     const lines = selected.flatMap((c) => {
       const disc = appliedDiscount(c.gross, S.disc?.[c.k]) || 0;
@@ -611,11 +613,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
       ...this.turma(entry.class_id),
       name: entry.class_name || this.turma(entry.class_id).name,
     },
-    st:
-      entry.enrollment?.status ||
-      (entry.end_date && entry.end_date < new Date().toISOString().slice(0, 10)
-        ? "done"
-        : "active"),
+    st: statusIn(entry),
     period:
       [entry.start_date, entry.end_date].filter(Boolean).join(" – ") || "—",
     examDate:
@@ -642,9 +640,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
       : avList[0]?.id;
   const avI = avList.find((entry) => entry.id === avSelId) || blankAcademic;
   const subOf = (entry) =>
-    (entry.st === "done" ? "Concluída" : ESt[entry.st]?.[0] || "") +
-    " · " +
-    entry.period;
+    (HSt[entry.st] || ESt.active)[0] + " · " + entry.period;
   const attendance: studentProfile.AttendanceHistoryEntry[] =
     profile.attendance || [];
   const attendanceClasses = [
@@ -821,7 +817,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     ],
     drop: [
       "Registar desistência",
-      "A inscrição fica como desistente. Mensalidades já vencidas continuam em dívida.",
+      "A inscrição fica como desistente. As mensalidades futuras são anuladas; as já vencidas continuam em dívida.",
       "Registar desistência",
     ],
     cancelEnr: [
@@ -942,7 +938,7 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
         }[A.type] || "";
   const confirmAct = () => {
     const r = S.actReason || actReasons[0] || "",
-      today = "01 Out 2026";
+      today = todayLabel();
     const setE = (arr) => ({ ...(S.enr || {}), [A.sid]: arr });
     const noteError = textError("Observações", S.actNote, IR.reason, false);
     if (noteError) {
@@ -1031,16 +1027,16 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
       return;
     }
     if (A.type === "waive") {
+      const me = this.aData().users.find((u) => u.id === S.meU);
       this.setState({
         act: null,
         cancelled: { ...S.cancelled, [A.k]: r },
         cancelMeta: {
           ...(S.cancelMeta || {}),
           [A.k]: {
-            reason: r,
+            at: nowInstant(),
+            by: me?.name || "",
             note: (S.actNote || "").trim(),
-            date: today + " · " + new Date().toTimeString().slice(0, 5),
-            by: "Yolanda Mabunda",
           },
         },
       });
@@ -1316,7 +1312,6 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     actReasons,
     actReason: S.actReason || actReasons[0] || "",
     actHasNote: A.type !== "removeDoc" && !!A.type,
-    actIsDrop: A.type === "drop",
     // Cancelling an annual enrolment: whether the paid fee is returned must
     // be answered explicitly.
     actAskRefund: !!yearCheck?.feePaid,
@@ -1358,9 +1353,9 @@ export function studentProfileView(this: Logic, ctx: Record<string, any>) {
     eiAgeFg: eiAge.fg,
     eiGuardNote: eiAge.guardNote,
     natGroups: NATURALITY_GROUPS,
-    eiMaxBirth: TODAY_ISO,
+    eiMaxBirth: todayIso(),
     saveInfo: () => {
-      const infoError = studentFormError(EI, TODAY_ISO);
+      const infoError = studentFormError(EI, todayIso());
       if (infoError) {
         this.say(infoError);
         return;

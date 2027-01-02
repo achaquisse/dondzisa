@@ -1,8 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { display } from "../components/render.ts";
 import { APP_NAME, BrandMark } from "../components/BrandLogo.tsx";
 import { DeveloperCredit } from "../components/DeveloperCredit.tsx";
+import {
+  installMethod,
+  requestInstall,
+  subscribeInstall,
+} from "../pwa/install.ts";
 
 function Icon({ name, className = "" }) {
   return (
@@ -44,6 +49,33 @@ function ModuleLabel({ m }) {
         </span>
       ) : null}
     </>
+  );
+}
+
+/** A module in one of the "Mais" menus. */
+function ModuleItem({ m, onOpen }) {
+  const { t: translateUi } = useTranslation();
+  return (
+    <button
+      className={
+        "topnav-module mod-" + m.id + (m.active ? " topnav-module-active" : "")
+      }
+      aria-current={m.active ? "page" : undefined}
+      onClick={() => {
+        onOpen();
+        m.onClick();
+      }}
+    >
+      <span className="topnav-module-icon">
+        <Icon name={m.icon} />
+      </span>
+      <span className="topnav-module-label">{translateUi(m.label)}</span>
+      {m.count ? (
+        <span className="topnav-module-count" title={translateUi(m.alert)}>
+          {m.countLabel}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -141,39 +173,87 @@ function ModulesBar({ v }) {
               />
               <div className="topnav-menu topnav-menu-modules topnav-menu-more">
                 {rest.map((m) => (
-                  <button
-                    key={m.id}
-                    className={
-                      "topnav-module mod-" +
-                      m.id +
-                      (m.active ? " topnav-module-active" : "")
-                    }
-                    aria-current={m.active ? "page" : undefined}
-                    onClick={() => {
-                      v.closeModules();
-                      m.onClick();
-                    }}
-                  >
-                    <span className="topnav-module-icon">
-                      <Icon name={m.icon} />
-                    </span>
-                    <span className="topnav-module-label">
-                      {translateUi(m.label)}
-                    </span>
-                    {m.count ? (
-                      <span
-                        className="topnav-module-count"
-                        title={translateUi(m.alert)}
-                      >
-                        {m.countLabel}
-                      </span>
-                    ) : null}
-                  </button>
+                  <ModuleItem key={m.id} m={m} onOpen={v.closeModules} />
                 ))}
               </div>
             </>
           ) : null}
         </div>
+      ) : null}
+    </nav>
+  );
+}
+
+/** How many modules the bottom bar shows next to "Início". */
+const BOTTOM_SLOTS = 4;
+
+/**
+ * Main menu on phones, within reach of the thumb: "Início", the first modules
+ * and, when they do not all fit, "Mais" with the rest. The style sheet shows
+ * either this bar or ModulesBar.
+ */
+export function BottomNav({ v }) {
+  const { t: translateUi } = useTranslation();
+  const modules = (v.modules || []).filter((m) => !m.soon);
+  const fits = modules.length <= BOTTOM_SLOTS;
+  const shown = fits ? modules : modules.slice(0, BOTTOM_SLOTS - 1);
+  const rest = fits ? [] : modules.slice(BOTTOM_SLOTS - 1);
+  const active = modules.find((m) => m.active);
+  const restActive = rest.includes(active);
+  const tab = (on) => "bottomnav-tab" + (on ? " bottomnav-tab-active" : "");
+  return (
+    <nav className="bottomnav" aria-label={translateUi("Menu principal")}>
+      <button
+        className={tab(!active && !v.adminActive)}
+        aria-current={!active && !v.adminActive ? "page" : undefined}
+        onClick={v.goHome}
+      >
+        <Icon name="home" />
+        <span>{translateUi("Início")}</span>
+      </button>
+      {shown.map((m) => (
+        <button
+          key={m.id}
+          className={tab(m.active)}
+          aria-current={m.active ? "page" : undefined}
+          onClick={m.onClick}
+        >
+          <Icon name={m.icon} />
+          <span className="bottomnav-label">{translateUi(m.label)}</span>
+          {m.count ? (
+            <span className="bottomnav-count" title={translateUi(m.alert)}>
+              {m.countLabel}
+            </span>
+          ) : null}
+        </button>
+      ))}
+      {rest.length ? (
+        <button
+          className={tab(restActive) + " bottomnav-more"}
+          onClick={v.toggleModules}
+          aria-expanded={!!v.modulesOpen}
+          aria-haspopup="true"
+        >
+          <Icon name="apps" />
+          <span>{translateUi("Mais")}</span>
+          {rest.some((m) => m.count) ? (
+            <span aria-hidden="true" className="bottomnav-dot" />
+          ) : null}
+        </button>
+      ) : null}
+      {rest.length && v.modulesOpen ? (
+        <>
+          <div
+            aria-hidden="true"
+            className="bottomnav-scrim"
+            onClick={v.closeModules}
+          />
+          <div className="bottomnav-sheet">
+            {rest.map((m) => (
+              <ModuleItem key={m.id} m={m} onOpen={v.closeModules} />
+            ))}
+          </div>
+        </>
       ) : null}
     </nav>
   );
@@ -243,6 +323,7 @@ function CentreSummary({ v }) {
 
 function UserMenu({ v }) {
   const { t: translateUi } = useTranslation();
+  const canInstall = useSyncExternalStore(subscribeInstall, installMethod);
   return (
     <div className="topnav-pop">
       <button
@@ -253,6 +334,12 @@ function UserMenu({ v }) {
         data-centre={v.tenant.city}
       >
         <Avatar v={v} />
+        <span
+          className="topnav-user-centre"
+          title={[v.tenant.name, v.tenant.city].filter(Boolean).join(" · ")}
+        >
+          {display(v.tenant.ini)}
+        </span>
         <span className="topnav-user-text">
           <span>{display(v.me.name)}</span> <span>{display(v.me.role)}</span>
         </span>
@@ -311,6 +398,18 @@ function UserMenu({ v }) {
               >
                 <Icon name="settings" />
                 {translateUi("Definições")}
+              </button>
+            ) : null}
+            {canInstall ? (
+              <button
+                className="topnav-menu-item"
+                onClick={() => {
+                  v.toggleUser();
+                  requestInstall();
+                }}
+              >
+                <Icon name="install_mobile" />
+                {translateUi("Instalar aplicação")}
               </button>
             ) : null}
             <button

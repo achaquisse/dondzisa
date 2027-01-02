@@ -37,8 +37,19 @@ class ExpensesPage {
     I.waitForSaved();
   }
 
+  openCategoryHistory(category, path) {
+    I.openPath(path);
+    I.clickButtonMatching(category);
+    I.waitForText("Histórico da categoria", 5);
+  }
+
+  seeHistory(count, title) {
+    I.waitNumberOfVisibleElements(".m-row-history", count, 5);
+    I.see(title, ".m-row-history");
+  }
+
   openTab(tab) {
-    const tabs = { "Este mês": "", "Todas as despesas": "?tab=list", Recorrentes: "?tab=rec" };
+    const tabs = { Resumo: "", "Todas as despesas": "?tab=list", Recorrentes: "?tab=rec" };
     I.openPath(`/expenses${tabs[tab]}`);
     I.waitForText("Pagamentos, compras, salários e serviços", 10);
   }

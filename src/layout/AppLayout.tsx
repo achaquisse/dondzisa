@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { AppOverlays } from "../components/AppOverlays.tsx";
-import { TopNav } from "./TopNav.tsx";
+import { BottomNav, TopNav } from "./TopNav.tsx";
 import { Header } from "./Header.tsx";
 import { ScreenRoutes } from "./ScreenRoutes.tsx";
 
@@ -24,6 +24,7 @@ export function AppLayout({ v }) {
           </Suspense>
         </div>
       </main>
+      <BottomNav v={v} />
       <AppOverlays v={v} />
     </div>
   );

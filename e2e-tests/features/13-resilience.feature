@@ -5,6 +5,10 @@ Feature: Resilience to backend failures
   So that I never lose work or get stuck on a blank screen
 
   # These scenarios run against the app built in "real" API mode with a stubbed backend.
+  # That app uses the real date, so the clock is set to the day the demo data describes.
+
+  Background:
+    Given today is "2026-10-01"
 
   @TC-RES-001
   Scenario: Backend unavailable on start-up shows a retryable error screen
@@ -12,6 +16,7 @@ Feature: Resilience to backend failures
     When I open the application
     And I sign in with Google as "yolanda@omniscience.co.mz"
     Then I should see the error screen "Não foi possível carregar os dados."
+    And I should see the text "Detalhe técnico:"
     When the backend recovers
     And I click the button "Tentar novamente"
     Then I should be on the "Painel" screen
@@ -47,4 +52,5 @@ Feature: Resilience to backend failures
     And my changes are saved
     When I mark "Abel Nhantumbo" as "F"
     Then I should see the save error "Os dados foram rejeitados pelo servidor."
+    And I should see the text "Detalhe técnico:"
     And I should see the button "Recarregar"

@@ -9,6 +9,7 @@ import {
   NumberField,
   TuitionSettings,
 } from "../components/TuitionSettings.tsx";
+import { tabRow } from "../components/tabRow.ts";
 export function SettingsPage({ v }) {
   const { t: translateUi } = useTranslation();
   return v.isSettings ? (
@@ -18,9 +19,12 @@ export function SettingsPage({ v }) {
       )}
     >
       <div
+        className="m-bar"
         style={css("display:flex;align-items:center;gap:9px;flex-wrap:wrap")}
       >
         <div
+          ref={tabRow}
+          className="m-seg"
           style={css(
             "display:inline-flex;gap:4px;padding:4px;background:#ECE7E8;border-radius:999px;flex-wrap:wrap",
           )}
@@ -30,6 +34,7 @@ export function SettingsPage({ v }) {
               <button
                 key={$index}
                 onClick={t.onClick}
+                aria-pressed={t.on}
                 style={css(
                   "border:0;background:" +
                     (t.bg ?? "") +
@@ -98,6 +103,7 @@ export function SettingsPage({ v }) {
               ) : null}
             </div>
             <div
+              className="m-filters"
               style={css(
                 "display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid #ECE7E8;flex-wrap:wrap",
               )}
@@ -107,6 +113,7 @@ export function SettingsPage({ v }) {
                   <button
                     key={$index}
                     onClick={t.onClick}
+                    aria-pressed={t.on}
                     style={css(
                       "border:0;background:" +
                         (t.bg ?? "") +
@@ -121,7 +128,10 @@ export function SettingsPage({ v }) {
                 );
               })}
               <div style={css("flex:1")} />
-              <div style={css("position:relative;flex:0 1 210px")}>
+              <div
+                className="m-search"
+                style={css("position:relative;flex:0 1 210px")}
+              >
                 <span
                   style={css(
                     "position:absolute;left:11px;top:50%;transform:translateY(-50%);font-family:'Material Symbols Rounded';font-size:17px;color:#8A8083;pointer-events:none",
@@ -186,7 +196,7 @@ export function SettingsPage({ v }) {
               </div>
             </div>
             <div style={css("overflow-x:auto")}>
-              <div style={css("min-width:753px")}>
+              <div className="m-table" style={css("min-width:753px")}>
                 {(v.users || []).map((u, $index) => {
                   const v93 = {
                     ...v,
@@ -196,7 +206,7 @@ export function SettingsPage({ v }) {
                   return (
                     <div
                       key={$index}
-                      className="om-81b864554d"
+                      className="om-81b864554d m-row m-row-user"
                       role="button"
                       onClick={v93.u.onEdit}
                       style={css(
@@ -263,18 +273,21 @@ export function SettingsPage({ v }) {
                           </div>
                         </div>
                       </div>
-                      <div>
-                        <span
-                          style={css(
-                            "font-size:11px;font-weight:500;padding:3px 8px;border-radius:87px;background:" +
-                              (v93.u.rBg ?? "") +
-                              ";color:" +
-                              (v93.u.rFg ?? "") +
-                              ";white-space:nowrap",
-                          )}
-                        >
-                          {display(v93.u.role)}
-                        </span>
+                      <div style={css("display:flex;flex-wrap:wrap;gap:4px")}>
+                        {v93.u.roles.map((role) => (
+                          <span
+                            key={role.name}
+                            style={css(
+                              "font-size:11px;font-weight:500;padding:3px 8px;border-radius:87px;background:" +
+                                role.bg +
+                                ";color:" +
+                                role.fg +
+                                ";white-space:nowrap",
+                            )}
+                          >
+                            {display(role.name)}
+                          </span>
+                        ))}
                       </div>
                       <div
                         style={css(
@@ -300,7 +313,12 @@ export function SettingsPage({ v }) {
                         })}
                       </div>
                       <div style={css("font-size:11px;color:#6E6668")}>
-                        <div>{display(v93.u.last)}</div>
+                        {v93.u.last ? (
+                          <div>
+                            {translateUi("Último login:") + " "}
+                            {display(v93.u.last)}
+                          </div>
+                        ) : null}
                         <div>{display(v93.u.cen)}</div>
                       </div>
                       <div>
@@ -363,9 +381,7 @@ export function SettingsPage({ v }) {
                     {display(v.invN)}
                   </div>
                   <div style={css("font-size:11px;color:#6E6668")}>
-                    {translateUi(
-                      "Ainda não aceites · o link expira 7 dias após o envio",
-                    )}
+                    {translateUi("Ainda não aceites")}
                   </div>
                 </div>
               </div>
@@ -398,9 +414,27 @@ export function SettingsPage({ v }) {
                         {display(item.name)}
                         {" " + translateUi("·") + " "}
                         {display(item.centre)}
-                        {" " + translateUi("·") + " "}
+                        {item.sent ? " " + translateUi("·") + " " : null}
                         {display(item.sent)}
                       </div>
+                      {item.turmas.length ? (
+                        <div
+                          style={css(
+                            "display:flex;gap:5px;flex-wrap:wrap;margin-top:5px",
+                          )}
+                        >
+                          {item.turmas.map((turma) => (
+                            <span
+                              key={turma}
+                              style={css(
+                                "font-size:11px;padding:3px 7px;border-radius:5px;background:#F4F0F1;color:#3D3638",
+                              )}
+                            >
+                              {display(turma)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                     <span
                       style={css(
@@ -414,6 +448,28 @@ export function SettingsPage({ v }) {
                       {display(item.role)}
                     </span>
                     <div style={css("display:flex;gap:2px")}>
+                      {item.onTurmas ? (
+                        <button
+                          className="om-e899c3875b"
+                          onClick={item.onTurmas}
+                          title={translateUi("Gerir turmas")}
+                          aria-label={translateUi("Gerir turmas de {{name}}", {
+                            name: item.email,
+                          })}
+                          style={css(
+                            "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            style={css(
+                              "font-family:'Material Symbols Rounded';font-size:17px",
+                            )}
+                          >
+                            co_present
+                          </span>
+                        </button>
+                      ) : null}
                       <button
                         className="om-e899c3875b"
                         onClick={item.onCopy}
@@ -435,9 +491,12 @@ export function SettingsPage({ v }) {
                           <button
                             className="om-e899c3875b"
                             onClick={item.onResend}
-                            title={translateUi("Reenviar")}
+                            disabled={item.busy}
+                            title={translateUi(item.sendL)}
+                            aria-label={translateUi(item.sendL)}
                             style={css(
-                              "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
+                              "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease;opacity:" +
+                                (item.busy ? ".4" : "1"),
                             )}
                           >
                             <span
@@ -452,6 +511,7 @@ export function SettingsPage({ v }) {
                             className="om-ec4fb52db1"
                             onClick={item.onRevoke}
                             title={translateUi("Revogar convite")}
+                            aria-label={translateUi("Revogar convite")}
                             style={css(
                               "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
                             )}
@@ -565,8 +625,9 @@ export function SettingsPage({ v }) {
               </div>
             </div>
             <div style={css("overflow-x:auto")}>
-              <div style={css("min-width:665px")}>
+              <div className="m-table" style={css("min-width:665px")}>
                 <div
+                  className="m-head-plain"
                   style={css(
                     "display:grid;grid-template-columns:" +
                       (v.roleCols ?? "") +
@@ -587,6 +648,7 @@ export function SettingsPage({ v }) {
                   return (
                     <div
                       key={$index}
+                      className="m-row m-row-permission"
                       style={css(
                         "display:grid;grid-template-columns:" +
                           (v98.roleCols ?? "") +
@@ -603,7 +665,10 @@ export function SettingsPage({ v }) {
                           $index,
                         };
                         return (
-                          <div key={$index}>
+                          <div
+                            key={$index}
+                            data-m-label={display(v.roleCards[$index]?.name)}
+                          >
                             {v99.c.locked ? (
                               <span
                                 style={css(
@@ -700,6 +765,9 @@ export function SettingsPage({ v }) {
                           return (
                             <option key={v102.n.id} value={v102.n.id}>
                               {display(v102.n.name)} · {display(v102.n.email)}
+                              {v102.n.pending
+                                ? " · " + translateUi("convite pendente")
+                                : ""}
                             </option>
                           );
                         })}
@@ -758,6 +826,18 @@ export function SettingsPage({ v }) {
                       >
                         {display(v103.p.email)}
                       </div>
+                      {v103.p.tag ? (
+                        <span
+                          style={css(
+                            "display:inline-block;margin-top:5px;font-size:11px;font-weight:500;padding:3px 8px;border-radius:87px;white-space:nowrap;" +
+                              (v103.p.pending
+                                ? "background:#FFF0D9;color:#8A4B00"
+                                : "background:#FDECEF;color:#B50F35"),
+                          )}
+                        >
+                          {translateUi(v103.p.tag)}
+                        </span>
+                      ) : null}
                     </div>
                     <div
                       style={css(

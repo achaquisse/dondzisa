@@ -1,8 +1,9 @@
 import React from "react";
 import type { NavigateFunction } from "react-router-dom";
 import i18n from "./i18n.ts";
-import { errorDetail } from "./data/errors.ts";
-import { comparePt, formatMzn } from "./data/intl.ts";
+import { errorCause, errorDetail, logError } from "./data/errors.ts";
+import type { ErrorCause } from "./data/errors.ts";
+import { comparePt, formatMzn, instantLabel, nowInstant } from "./data/intl.ts";
 import type {
   ListPage,
   ListParams,
@@ -25,13 +26,21 @@ import {
 } from "./router/paths.ts";
 import {
   DEFAULT_PAGE_SIZE,
-  DEFAULT_PAY_FROM,
-  DEFAULT_PAY_TO,
+  defaultPayFrom,
+  defaultPayTo,
   readNavigation,
   shouldReplaceNavigation,
   writeNavigation,
 } from "./router/navigation.ts";
-import { getAccessToken, signInWithGoogle } from "./data/api.ts";
+import {
+  getAccessToken,
+  resumeGoogleRedirect,
+  saveLastCentre,
+  signInWithGoogle,
+  startGoogleRedirect,
+  toApiError,
+} from "./data/api.ts";
+import type { InvitationDelivery } from "./data/invitationEmail.ts";
 import type {
   AuthCentre,
   AuthUser,
@@ -97,8 +106,8 @@ import {
 } from "./data/inputRules.ts";
 
 import { isIsoDate } from "./data/attendanceSessions.ts";
-import { studentCharges } from "./data/listViews.ts";
-import { periodEnd, tuitionRules } from "./data/tuition.ts";
+import { chargeReceipt, studentCharges } from "./data/listViews.ts";
+import { addDays, periodEnd, tuitionRules } from "./data/tuition.ts";
 import {
   allocateDiscount,
   DISCOUNT_REASONS,
@@ -129,8 +138,13 @@ import {
   BLANK_STUDENT,
   BLANK_TURMA,
   DOCUMENT_JPEG_QUALITY,
-  TODAY_ISO,
 } from "./screens/shared.ts";
+import {
+  currentMonth,
+  receiptNumber,
+  todayIso,
+  todayLabel,
+} from "./data/today.ts";
 
 type ManagementProps = {
   routePath: string;
@@ -152,6 +166,11 @@ type ManagementProps = {
   sendReceipt?: (
     request: ReceiptDeliveryRequest,
   ) => Promise<ReceiptDeliveryResult>;
+  /** Emails an invitation, once it is saved. */
+  emailInvitation?: (invitation: {
+    id: string;
+    centre: string;
+  }) => Promise<InvitationDelivery>;
   /** Whether the centre's providers are configured (read by the Gestor). */
   messagingCredentials?: {
     load: () => Promise<CredentialsStatus>;
@@ -178,6 +197,7 @@ export class Logic extends DCLogic {
     noAccess: null,
     gBusy: false,
     gErr: "",
+    gErrCause: null as ErrorCause | null,
     gPick: null,
     pfU: null,
     pfEd: null,
@@ -214,8 +234,8 @@ export class Logic extends DCLogic {
     cancelled: {},
     disc: {},
     payModal: null,
-    pFrom: DEFAULT_PAY_FROM,
-    pTo: DEFAULT_PAY_TO,
+    pFrom: defaultPayFrom(),
+    pTo: defaultPayTo(),
     pq: "",
     pCourse: "all",
     pSort: "st",
@@ -229,7 +249,7 @@ export class Logic extends DCLogic {
     ef: {
       title: "",
       amount: "",
-      date: "2026-10-01",
+      date: todayIso(),
       desc: "",
       method: "Transferência",
       recurring: false,
@@ -262,6 +282,7 @@ export class Logic extends DCLogic {
     "grades",
     "paid",
     "cancelled",
+    "cancelMeta",
     "disc",
     "unpaid",
     "payInfo",
@@ -336,6 +357,16 @@ export class Logic extends DCLogic {
     });
   }
 
+  /** Expenses the server registered by itself, already saved. */
+  addExpenses(expenses: any[]) {
+    if (this._gone || !this._X) return;
+    this.persistChanges();
+    this._X.L.push(...expenses);
+    this.lastSnapshot.finance = JSON.stringify(this._X);
+    this._dataGen++;
+    this.setState((st) => ({ xv: (st.xv || 0) + 1 }));
+  }
+
   canUseCentre(slug) {
     const tenant = this.D?.tenants.find((t) => t.slug === slug),
       me =
@@ -384,9 +415,10 @@ export class Logic extends DCLogic {
       pay: "payments",
       xmp: "expenses",
       xl: "expenses",
-      xh: "expenses",
     };
-    if (screens[key] !== this.state.screen)
+    // The history of a category ("xh") also opens from the reports, and its
+    // list is only requested while it is open.
+    if (key !== "xh" && screens[key] !== this.state.screen)
       return { result: undefined, loading: false };
     const query = { ...params, offset, limit };
     const cacheKey = path + "?" + JSON.stringify(query);
@@ -525,6 +557,10 @@ export class Logic extends DCLogic {
           localStorage.removeItem("omni_auth_v1");
         } catch (e) {}
       this.setState({ ready: true, auth: "login" });
+      const redirected = this.props.authenticated
+        ? null
+        : resumeGoogleRedirect();
+      if (redirected) void this.finishGoogleSignIn(redirected);
     } else if (session?.pendingLogin?.user && session.pendingLogin.centre) {
       this.setState({ ready: true });
       this.enterApp(
@@ -687,7 +723,8 @@ export class Logic extends DCLogic {
       this.say(
         doc.title + " exportado em " + (format === "pdf" ? "PDF" : "Excel"),
       );
-    } catch {
+    } catch (error) {
+      logError("Exporting a report", error);
       this.say("Não foi possível exportar o relatório. Tente novamente.");
     }
   }
@@ -824,7 +861,7 @@ export class Logic extends DCLogic {
         location.xPay = {
           id: expense.id,
           amt: String(expense.amt),
-          date: "2026-10-01",
+          date: todayIso(),
           method: expense.method || "Transferência",
           ref: "",
           docs: [],
@@ -884,6 +921,19 @@ export class Logic extends DCLogic {
       ...(extra || {}),
     });
     window.scrollTo(0, 0);
+  }
+  /** The overdue tuition of every year, whatever period was selected. */
+  goLatePayments(extra?: Record<string, any>) {
+    const oldest = this.D.students
+      .flatMap((s) => this.charges(s))
+      .filter((c) => c.st === "late" && !isEnrolmentFeeKey(c.k))
+      .reduce((day, c) => (c.dueIso < day ? c.dueIso : day), todayIso());
+    this.go("payments", {
+      payTab: "late",
+      pFrom: oldest.slice(0, 4) + "-01-01",
+      pTo: defaultPayTo(),
+      ...extra,
+    });
   }
   turma(id) {
     return (
@@ -947,7 +997,7 @@ export class Logic extends DCLogic {
       st: "active",
       date: "",
       reason: "",
-      since: TODAY_ISO,
+      since: todayIso(),
     };
   }
 
@@ -971,7 +1021,7 @@ export class Logic extends DCLogic {
       },
       { ...this.state, enr: { [student.id]: enr } },
       0,
-      TODAY_ISO,
+      todayIso(),
     ).filter(
       (c) => c.classId === turma.id && (c.st === "pending" || c.st === "late"),
     );
@@ -1072,7 +1122,7 @@ export class Logic extends DCLogic {
               ]
             : allocateDiscount(discount.amt, [feeGross, tuitionGross]);
     const tuitionDiscs = allocateDiscount(tuitionDisc, grosses);
-    const receiptNo = "2026/" + (this.state.rc ?? 1);
+    const receiptNo = receiptNumber(this.state.rc);
     const me = this.aData().users.find((u) => u.id === this.state.meU);
     const granted = (amt) =>
       amt
@@ -1081,12 +1131,12 @@ export class Logic extends DCLogic {
             amt,
             reason: discount.reason,
             by: me?.name || "",
-            date: "01 Out 2026",
+            date: todayLabel(),
           }
         : null;
     const receipt = {
       ref: "—",
-      date: "01 Out 2026",
+      date: todayLabel(),
       no: receiptNo,
       by: me?.name || "",
     };
@@ -1367,7 +1417,8 @@ export class Logic extends DCLogic {
       const { blob, name } = await this.receiptFile(rc);
       saveBlob(blob, name);
       this.say("Recibo Nº " + rc.no + " descarregado em PDF");
-    } catch {
+    } catch (error) {
+      logError("Creating a receipt", error);
       this.say("Não foi possível gerar o recibo. Tente novamente.");
     }
   }
@@ -1394,7 +1445,8 @@ export class Logic extends DCLogic {
         this.say(
           "PDF descarregado · anexe-o na conversa do WhatsApp que foi aberta",
         );
-    } catch {
+    } catch (error) {
+      logError("Sharing a receipt", error);
       this.say("Não foi possível partilhar o recibo. Tente novamente.");
     }
   }
@@ -1450,10 +1502,12 @@ export class Logic extends DCLogic {
             }),
           );
         } catch (error) {
+          logError("Sending a receipt", error);
           failure = errorDetail(error);
         }
       }
     } catch (error) {
+      logError("Sending a receipt", error);
       failure = errorDetail(error);
     }
     this.setState(
@@ -1503,6 +1557,66 @@ export class Logic extends DCLogic {
     const { email, whatsapp } = this.receiptSettings();
     if (email) void this.deliverReceipt(rc, "email", true);
     if (whatsapp) void this.deliverReceipt(rc, "whatsapp", true);
+  }
+
+  /**
+   * Emails invitations and says how it went. `made` are the ones just created
+   * (`extra` is what else to say about them); otherwise they are sent again,
+   * or for the first time when no email had gone out.
+   */
+  async emailInvitations(invitations, made = true, extra = "") {
+    const send = this.props.emailInvitation;
+    if (!send) return;
+    const again = !made && invitations.every((v) => this.emailedAt(v));
+    const busy = (on) =>
+      this.setState((st) => {
+        const invBusy = { ...st.invBusy };
+        for (const v of invitations)
+          if (on) invBusy[v.id] = true;
+          else delete invBusy[v.id];
+        return { invBusy };
+      });
+    busy(true);
+    this.persistChanges();
+    let sent = 0,
+      failure = "";
+    for (const v of invitations) {
+      try {
+        const delivery = await send({ id: v.id, centre: v.centre });
+        sent++;
+        this.setState((st) => ({
+          invSent: { ...st.invSent, [v.id]: delivery.sent_at },
+        }));
+      } catch (error) {
+        logError("Sending an invitation", error);
+        failure =
+          toApiError(error).status === 409
+            ? "este centro ainda não tem o envio de emails configurado"
+            : errorDetail(error);
+      }
+    }
+    busy(false);
+    const n = invitations.length,
+      who = " para " + invitations[0].email;
+    if (n > 1)
+      this.say(
+        failure
+          ? sent + " de " + n + " convites enviados por email · " + failure
+          : n + " convites enviados",
+      );
+    else if (!failure)
+      this.say("Convite " + (again ? "reenviado" : "enviado") + who + extra);
+    else
+      this.say(
+        made
+          ? "Convite criado" + who + extra + " · email não enviado: " + failure
+          : "Email não enviado" + who + ": " + failure,
+      );
+  }
+
+  /** When an invitation was last emailed, if ever. */
+  emailedAt(invitation): string {
+    return this.state.invSent?.[invitation.id] || invitation.emailed || "";
   }
 
   /** Receipt dialog: actions and delivery status of a receipt view. */
@@ -1704,22 +1818,28 @@ export class Logic extends DCLogic {
       (st) => {
         const paid = { ...st.paid };
         if (refunded) delete paid[k];
+        const annulled = refunded || !check.feePaid;
         return {
           act: null,
           paid,
           enr: { ...(st.enr || {}), [sid]: enr },
           // A fee returned or never paid is annulled; one kept stays paid.
-          cancelled:
-            refunded || !check.feePaid
-              ? {
-                  ...st.cancelled,
-                  [k]:
-                    "Matrícula anulada" +
-                    (refunded ? " · valor devolvido" : "") +
-                    " · " +
-                    reason,
-                }
-              : st.cancelled,
+          cancelled: annulled
+            ? {
+                ...st.cancelled,
+                [k]:
+                  "Matrícula anulada" +
+                  (refunded ? " · valor devolvido" : "") +
+                  " · " +
+                  reason,
+              }
+            : st.cancelled,
+          cancelMeta: annulled
+            ? {
+                ...st.cancelMeta,
+                [k]: { at: nowInstant(), by: me?.name || "", note },
+              }
+            : st.cancelMeta,
         };
       },
       () => this.persistChanges(),
@@ -1749,7 +1869,7 @@ export class Logic extends DCLogic {
       this.say("Seleccione uma turma com vagas ou salte a inscrição");
       return false;
     }
-    const formError = studentFormError(form, TODAY_ISO);
+    const formError = studentFormError(form, todayIso());
     if (formError) {
       this.say(formError);
       return false;
@@ -1987,20 +2107,38 @@ export class Logic extends DCLogic {
     );
     return true;
   }
-  startGoogleSignIn() {
+  async startGoogleSignIn() {
     if (this.state.gBusy) return;
     this.setState({ gErr: "" });
     if (googleConfig.mode === "mock") this.setState({ gPick: "login" });
+    if (googleConfig.mode !== "supabase") return;
+    this.setState({ gBusy: true });
+    try {
+      await startGoogleRedirect();
+      this.setState({ gBusy: false });
+    } catch (error) {
+      logError("Leaving for the Google sign-in", error);
+      this.setState({
+        gBusy: false,
+        gErr: "Não foi possível contactar a Google. Tente novamente.",
+        gErrCause: errorCause(error),
+      });
+    }
   }
-  async completeGoogleSignIn(credential: string) {
+  completeGoogleSignIn(credential: string) {
+    return this.finishGoogleSignIn(signInWithGoogle(credential));
+  }
+  async finishGoogleSignIn(signIn: Promise<GoogleSignInResult>) {
     this.setState({ gPick: null, gBusy: true, gErr: "" });
     let result: GoogleSignInResult;
     try {
-      result = await signInWithGoogle(credential);
-    } catch {
+      result = await signIn;
+    } catch (error) {
+      logError("Signing in", error);
       this.setState({
         gBusy: false,
         gErr: "Não foi possível validar a sua conta. Tente novamente.",
+        gErrCause: errorCause(error),
       });
       return;
     }
@@ -2011,6 +2149,7 @@ export class Logic extends DCLogic {
     const toAdmin = isAdminPath(this.props.routePath);
     const centre = pickCentre(
       result.centres,
+      result.lastCentre,
       readLastCentre(result.user.email),
     );
     if (result.admin && (!centre || toAdmin)) {
@@ -2092,7 +2231,10 @@ export class Logic extends DCLogic {
     const user = this.aData().users.find((u) => u.id === this.state.meU),
       slug = this.D.tenants[this.state.tenant]?.slug;
     if (!user || !slug) return;
-    writeLastCentre(user.email, slug);
+    if (!isAccessingCentre(slug)) {
+      writeLastCentre(user.email, slug);
+      void saveLastCentre(slug);
+    }
     try {
       const session = JSON.parse(
         localStorage.getItem("omni_auth_v1") || "null",
@@ -2230,6 +2372,20 @@ export class Logic extends DCLogic {
     const role = me.cen?.[slug];
     return role === "secretaria" || role === "professor" ? role : "gestor";
   }
+  /**
+   * Whether a Gestor principal of `slug` also teaches there: a manager is a
+   * teacher as well while they have classes. Only the current centre's classes
+   * are loaded, so it is false for the others.
+   */
+  managerTeaches(user, slug) {
+    return (
+      user?.cen?.[slug] === "gestor" &&
+      slug === (this.D.tenants[this.state.tenant] || {}).slug &&
+      this.D.turmas.some(
+        (t) => t.profId === user.id && !(this.state.cancelledT || {})[t.id],
+      )
+    );
+  }
   /** What the user may do in a class page (see screens/classWorkspace.ts). */
   classPermissions() {
     const role = this.centreRole();
@@ -2309,7 +2465,7 @@ export class Logic extends DCLogic {
       },
       ops,
       this.enrolmentFee(),
-      TODAY_ISO,
+      todayIso(),
     );
     return list.map((x) => {
       const un = (this.state.unpaid || {})[x.k];
@@ -2388,8 +2544,8 @@ export class Logic extends DCLogic {
         onReceipt: () =>
           isEnrolmentFeeKey(x.k)
             ? this.say(
-                "Recibo Nº 2026/" +
-                  (1000 + (this.h(x.k) % 900)) +
+                "Recibo Nº " +
+                  chargeReceipt(x.k, x.due, this.state).no +
                   " aberto para impressão",
               )
             : this.setState({ rcCh: x.k }),
@@ -2455,6 +2611,9 @@ export class Logic extends DCLogic {
           ? results[index].value
           : undefined;
       const failed = results.some((result) => result.status === "rejected");
+      for (const result of results)
+        if (result.status === "rejected")
+          logError("Loading a student's profile", result.reason);
       this.setState({
         profileLoading: false,
         profileError: failed
@@ -2472,7 +2631,8 @@ export class Logic extends DCLogic {
           ),
         },
       });
-    } catch {
+    } catch (error) {
+      logError("Loading a student's profile", error);
       if (this._gone || this._profileToken !== token) return;
       this.setState((st) => ({
         profileLoading: false,
@@ -2516,6 +2676,7 @@ export class Logic extends DCLogic {
         this.say("Fotografia actualizada");
       }
     } catch (error) {
+      logError("Saving a student's image", error);
       if (!this._gone)
         this.say(
           error instanceof Error && error.name === "ImageCaptureError"
@@ -2537,7 +2698,8 @@ export class Logic extends DCLogic {
       if (this._gone || this.state.sel !== sid) return;
       this.loadStudentProfile(true);
       this.say("Fotografia removida");
-    } catch {
+    } catch (error) {
+      logError("Removing a student's photo", error);
       if (!this._gone)
         this.say("Não foi possível remover a fotografia. Tente novamente.");
     } finally {
@@ -2645,6 +2807,7 @@ export class Logic extends DCLogic {
       }));
     } catch (error) {
       if (this._scan !== token || this._gone) return;
+      logError("Reading an identity document", error);
       clearInterval(this._ocr);
       this.setState({
         ocr: 3,
@@ -2682,6 +2845,7 @@ export class Logic extends DCLogic {
       noAccessEmail: S.noAccess || "",
       gBusy: !!S.gBusy,
       gErr: S.gErr || "",
+      gErrCause: S.gErrCause,
       gOpen: !!S.gPick,
       gAccounts,
       gOpenLogin: () => this.startGoogleSignIn(),
@@ -2907,7 +3071,7 @@ export class Logic extends DCLogic {
           [
             "payments",
             "Ver mensalidades em atraso",
-            () => this.go("payments", { spot: false, payTab: "late" }),
+            () => this.goLatePayments({ spot: false }),
           ],
           [
             "receipt_long",
@@ -3175,42 +3339,21 @@ export class Logic extends DCLogic {
     const me = meUser
       ? {
           name: meUser.name,
-          role: ((r) => (r ? r.name : "Gestor principal"))(
-            this.aData().roles.find(
-              (r) =>
-                r.id ===
-                (meUser.cen[(D.tenants[S.tenant] || {}).slug] ||
-                  Object.values(meUser.cen)[0]),
-            ),
-          ),
+          role:
+            ((r) => (r ? r.name : "Gestor principal"))(
+              this.aData().roles.find(
+                (r) =>
+                  r.id ===
+                  (meUser.cen[(D.tenants[S.tenant] || {}).slug] ||
+                    Object.values(meUser.cen)[0]),
+              ),
+            ) + (this.managerTeaches(meUser, tn?.slug) ? " · Professor" : ""),
           ini: this.ini(meUser.name),
           photo:
             meUser.picture ||
             profilePictureForEmail(getAccessToken(), meUser.email),
         }
-      : isProf
-        ? {
-            name: "Valter Xirinda",
-            role: "Professor · 2 turmas",
-            ini: "VX",
-            photo: null,
-          }
-        : {
-            name: "Américo Chaquisse",
-            role: "Gestor principal",
-            ini: "AC",
-            photo: null,
-          };
-    const roles = [
-      ["gestor", "Gestor principal", "Américo Chaquisse · acesso total"],
-      ["prof", "Professor", "Valter Xirinda · 2 turmas de Inglês"],
-    ].map(([id, label, sub]) => ({
-      label,
-      sub,
-      bg: S.role === id ? "#FDECEF" : "transparent",
-      onClick: () => this.go("dash", { role: id }),
-    }));
-
+      : { name: "", role: "", ini: "", photo: null };
     // Teachers see the students of their classes; other roles see every
     // student, including former ones whose classes are all archived.
     const visStu = isProf
@@ -3289,7 +3432,7 @@ export class Logic extends DCLogic {
     const X = this.xData(),
       XL = X.L,
       XR = X.R,
-      XT = "2026-10-01";
+      XT = todayIso();
     const XPAL = [
       ["#E8EFFB", "#1D4489"],
       ["#F1ECFA", "#5B3BA0"],
@@ -3363,7 +3506,7 @@ export class Logic extends DCLogic {
       expected: ["Prevista", "#EEF0F4", "#4A5160"],
       cancel: ["Cancelada", "#F3EEEF", "#7A6F72"],
     };
-    const xm = (e) => +e.due.slice(5, 7),
+    const xm = (e) => e.due.slice(0, 7),
       xRef = (e) => e.paid || e.due,
       xSum = (l) => l.reduce((a, e) => a + e.amt, 0);
     const live = XL.filter((e) => e.status !== "cancel");
@@ -3398,7 +3541,6 @@ export class Logic extends DCLogic {
               date: XT,
               method: e.method || (r ? r.method : "Transferência"),
               ref: "",
-              docs: [],
             },
           });
         },
@@ -3440,8 +3582,6 @@ export class Logic extends DCLogic {
         stL: s[0],
         stBg: s[1],
         stFg: s[2],
-        nDocs: String(e.docs.length),
-        hasDocs: e.docs.length > 0,
         isRec: !!e.recId,
         ...xActs(e),
       };
@@ -3461,24 +3601,36 @@ export class Logic extends DCLogic {
       amt: "",
       state: "paid",
       date: XT,
-      due: "2026-10-15",
+      due: addDays(XT, 14),
       method: "Transferência",
       ref: "",
       rec: false,
       day: "5",
-      docs: [],
       notes: "",
     };
 
     // Administration data shared by settings, class forms and module alerts.
     const AD = this.aData(),
       curS = tn.slug,
-      ME = "Américo Chaquisse";
-    const availableProfessors = AD.users.filter(
-      (u) =>
-        u.status === "active" &&
-        ["professor", "gestor"].includes(u.cen?.[curS]),
-    );
+      ME = AD.users.find((u) => u.id === S.meU)?.name || "";
+    // Who may be given classes: teachers and Gestores principais, including
+    // those who have not accepted their invitation yet. Until they do, the
+    // invitation's id stands for the teacher; the server then hands the
+    // classes to their account.
+    const teaches = (role) => role === "professor" || role === "gestor";
+    const availableProfessors = [
+      ...AD.users.filter(
+        (u) => u.status === "active" && teaches(u.cen?.[curS]),
+      ),
+      ...AD.invites
+        .filter((v) => v.centre === curS && teaches(v.role))
+        .map((v) => ({
+          id: v.id,
+          name: v.name || v.email,
+          email: v.email,
+          pending: true,
+        })),
+    ];
     const aBump = (msg) => {
       this.setState((st) => ({ av: (st.av || 0) + 1 }));
       if (msg) this.say(msg);
@@ -3592,27 +3744,33 @@ export class Logic extends DCLogic {
         mfaFg: "#1E6B43",
         rows: [
           ["Conta criada", u.created],
-          ["Último acesso", u.last],
+          ...(instantLabel(u.last)
+            ? [["Último login", instantLabel(u.last)]]
+            : []),
           ["Email verificado", "Sim · via Google"],
         ].map(([k, v]) => ({ k, v })),
-        role: r.name,
+        role: r.name + (this.managerTeaches(u, curS) ? " · Professor" : ""),
         roleDesc: r.desc,
         rBg: pc[0],
         rFg: pc[1],
         centre: tn.city,
-        cens: Object.entries(u.cen).map(([sl, id]) => {
-          const rr = roleOf(id),
-            cc = rCol(rr),
-            t = tnBy(sl);
-          return {
-            name: t ? t.city : sl,
-            slug: sl,
-            role: rr.name,
-            bg: cc[0],
-            fg: cc[1],
-            cur: sl === curS,
-          };
-        }),
+        // Nobody has access to an archived centre.
+        cens: Object.entries(u.cen)
+          .filter(([sl]) => tnBy(sl)?.status !== "archived")
+          .map(([sl, id]) => {
+            const rr = roleOf(id),
+              cc = rCol(rr),
+              t = tnBy(sl);
+            return {
+              name: t ? t.city : sl,
+              slug: sl,
+              role:
+                rr.name + (this.managerTeaches(u, sl) ? " · Professor" : ""),
+              bg: cc[0],
+              fg: cc[1],
+              cur: sl === curS,
+            };
+          }),
         perms,
         hasT: hasAsg || ts.length > 0,
         turmas: ts.map((t) => ({
@@ -3890,10 +4048,13 @@ export class Logic extends DCLogic {
     const reportsVals =
       S.screen === "reports"
         ? reportsView.call(this, {
+            D,
             S,
             XC,
+            XL,
             XMN,
             XMS,
+            XR,
             amountOf,
             catAgg,
             dayLabel,
@@ -4127,7 +4288,6 @@ export class Logic extends DCLogic {
       },
       nav,
       me,
-      roles,
       userOpen: S.userOpen,
       toggleUser: () =>
         this.setState({
@@ -4163,10 +4323,6 @@ export class Logic extends DCLogic {
           SEARCH_DEBOUNCE_MS,
         );
       },
-      notify: () =>
-        this.say(
-          "3 notificações: 2 pagamentos M-Pesa recebidos, 1 turma cheia",
-        ),
       goNew: () => this.openEnrolment(),
       closeNew: () => this.setState({ newOpen: false }),
       closeSheet: () => this.setState({ sheet: null }),
@@ -4207,7 +4363,6 @@ export class Logic extends DCLogic {
           enrolReceipt: null,
         }),
       receiptDeliveryNote: this.receiptDeliveryNote(),
-      buySms: () => this.say("Pedido de 1 000 SMS enviado · 850 MT"),
       stuStatus: S.stuFilter || "all",
       stuStatusBd: (S.stuFilter || "all") === "all" ? "transparent" : "#1F1A1C",
       onStuStatus: (e) => this.setState({ stuFilter: e.target.value }),
@@ -4241,8 +4396,6 @@ export class Logic extends DCLogic {
       onActReason: (e) => this.setState({ actReason: e.target.value }),
       actNote: S.actNote || "",
       onActNote: (e) => this.setState({ actNote: e.target.value }),
-      actRefund: S.actRefund !== false,
-      onActRefund: (e) => this.setState({ actRefund: e.target.checked }),
       photoOpen: !!S.photoOpen,
       openPhoto: () => this.setState({ photoOpen: true }),
       closePhoto: () => this.setState({ photoOpen: false }),
@@ -4305,7 +4458,6 @@ export class Logic extends DCLogic {
         document.getElementById("student-profile-document-file")?.click(),
       dmRedo: () =>
         this.setState((st) => ({ dm: { ...st.dm, cap: false, image: "" } })),
-      editStudent: () => this.say("Modo de edição do perfil"),
       ocrScanning: S.ocr === 1,
       ocrDone: S.ocr === 2,
       ocrFailed: S.ocr === 3,
@@ -4533,7 +4685,13 @@ export class Logic extends DCLogic {
         this.say("Turma anulada · horário libertado");
       },
       closeTd: () => this.setState({ tDetail: null, tdRoster: null }),
-      clearTf: () => this.setState({ tfSt: "all", tfFrom: "all", tfTo: "all" }),
+      clearTf: () =>
+        this.setState({
+          tfSt: "all",
+          tfFrom: "all",
+          tfTo: "all",
+          tfOwn: false,
+        }),
       turmasTitle: isProf ? "Turmas atribuídas" : "Todas as turmas",
       turmaOpen: S.turmaOpen && S.turmaForm?.centre === curS,
       turmaForm: S.turmaForm || {},
@@ -4619,7 +4777,7 @@ export class Logic extends DCLogic {
       closeCv: () => this.setState({ cView: null }),
       payOpen: !!S.payModal,
       closePay: () => this.setState({ payModal: null, pd: null }),
-      xToday: () => this.setState({ xMonth: 10 }),
+      xToday: () => this.setState({ xMonth: currentMonth(), xMonthTo: "" }),
       goRec: () => this.setState({ xTab: "rec" }),
       goRep: () => this.go("reports", { repTab: "desp" }),
       toggleAllCats: () => this.setState((s) => ({ xAllCats: !s.xAllCats })),
@@ -4647,22 +4805,6 @@ export class Logic extends DCLogic {
       closeXH: () => this.setState({ xH: null }),
       closeXD: () => this.setState({ xDet: null }),
       closeXP: () => this.setState({ xPay: null }),
-      onXpFile: (ev) => {
-        const fs = Array.from(ev.target.files || []) as File[];
-        this.setState((s) => ({
-          xPay: {
-            ...s.xPay,
-            docs: [
-              ...(s.xPay.docs || []),
-              ...fs.map((f) => ({
-                name: f.name,
-                size: Math.max(1, Math.round(f.size / 1024)) + " KB",
-              })),
-            ],
-          },
-        }));
-        ev.target.value = "";
-      },
       xcReasons: [
         "Serviço não prestado",
         "Registo duplicado",
@@ -4697,42 +4839,6 @@ export class Logic extends DCLogic {
         }),
       closeExp: () => this.setState({ expOpen: false }),
       xCatOpts2: XCATS.map((c) => ({ id: c.id, label: c.label })),
-      onXnFile: (ev) => {
-        const fs = Array.from(ev.target.files || []) as File[];
-        this.setState((s) => ({
-          xn: {
-            ...(s.xn || XN0),
-            docs: [
-              ...((s.xn || XN0).docs || []),
-              ...fs.map((f) => ({
-                name: f.name,
-                size: Math.max(1, Math.round(f.size / 1024)) + " KB",
-              })),
-            ],
-          },
-        }));
-        ev.target.value = "";
-      },
-      scanReceipt: () => {
-        this.setState((s) => ({
-          xn: {
-            ...(s.xn || XN0),
-            cat: "ene",
-            title: "Electricidade · EDM",
-            supplier: "EDM · Credelec",
-            amt: "3250",
-            ref: "Credelec 0045812",
-            state: "paid",
-            method: "M-Pesa",
-            docs: [
-              ...((s.xn || XN0).docs || []),
-              { name: "recibo-edm-0045812.jpg", size: "412 KB" },
-            ],
-            _ocr: true,
-          },
-        }));
-        this.say("Recibo lido · confirme os valores destacados");
-      },
       repRangeOpen: !!S.repRangeOpen,
       closeRepRange: () => this.setState({ repRangeOpen: false }),
       onRepDraft: (field) => (event) =>

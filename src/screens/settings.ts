@@ -29,6 +29,8 @@ import type {
   CertificateSettings,
 } from "../data/certificate.ts";
 import { todayInMaputo } from "../data/attendanceSessions.ts";
+import { instantDayLabel, instantLabel, nowInstant } from "../data/intl.ts";
+import { currentYear } from "../data/today.ts";
 
 /**
  * Settings screen (users, roles, teachers) and the administration dialogs
@@ -36,8 +38,8 @@ import { todayInMaputo } from "../data/attendanceSessions.ts";
  * audit trail and sign-ins live in the platform administration area
  * (/administrator).
  *
- * Only the Gestor principal of a centre invites and manages its members, and
- * never grants or removes the Gestor principal role itself: platform
+ * Only the Gestores principais of a centre invite and manage its members, and
+ * never grant or remove the Gestor principal role itself: platform
  * administrators choose it.
  *
  * Called by Logic.renderVals only while this part of the app is visible;
@@ -73,7 +75,7 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
   };
   const activeT = D.tenants.filter((t) => t.status !== "archived");
   const meRecord = AD.users.find((u) => u.id === S.meU);
-  // Centres where the signed-in user is the Gestor principal.
+  // Centres where the signed-in user is a Gestor principal.
   const managed = activeT
     .map((t) => t.slug)
     .filter(
@@ -109,6 +111,7 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     label,
     icon,
     onClick: () => this.setState({ setTab: id }),
+    on: ST === id,
     bg: ST === id ? "#fff" : "transparent",
     fg: ST === id ? "#1F1A1C" : "#6E6668",
     sh: ST === id ? "0 1px 3px rgba(31,26,28,.12)" : "none",
@@ -121,11 +124,18 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
   const uIn = (u) => (sUc === "all" ? true : !!u.cen[curS]),
     // The role shown: this centre's, else another centre's; null = no access.
     uRole = (u) => u.cen[curS] || Object.values(u.cen)[0] || null;
+  const teacherChip = () => {
+    const r = roleOf("professor"),
+      pc = rCol(r);
+    return { name: r.name, bg: pc[0], fg: pc[1] };
+  };
   const uBase = AD.users.filter(
     (u) =>
       uIn(u) &&
       (!sUq || (u.name + " " + u.email).toLowerCase().includes(sUq)) &&
-      (sUr === "all" || uRole(u) === sUr),
+      (sUr === "all" ||
+        uRole(u) === sUr ||
+        (sUr === "professor" && this.managerTeaches(u, curS))),
   );
   const users = uBase
     .filter((u) => sUs === "all" || u.status === sUs)
@@ -141,7 +151,9 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
         a = this.av(u.name),
         pc = roleId ? rCol(r) : ["#F4F0F1", "#6E6668"],
         ts = profT(u.id),
-        nc = Object.keys(u.cen).length;
+        nc = Object.keys(u.cen).filter(
+          (slug) => tnBy(slug)?.status !== "archived",
+        ).length;
       return {
         google: true,
         name: u.name,
@@ -150,9 +162,10 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
         ini: this.ini(u.name),
         avBg: a[0],
         avFg: a[1],
-        role: r.name,
-        rBg: pc[0],
-        rFg: pc[1],
+        roles: [
+          { name: r.name, bg: pc[0], fg: pc[1] },
+          ...(this.managerTeaches(u, curS) ? [teacherChip()] : []),
+        ],
         access: ts.length
           ? ts
               .slice(0, 2)
@@ -160,7 +173,7 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
               .concat(ts.length > 2 ? ["+" + (ts.length - 2) + " turmas"] : [])
           : [r.desc],
         cen: nc + (nc === 1 ? " centro" : " centros"),
-        last: u.last,
+        last: instantLabel(u.last),
         stL: USt[u.status][0],
         stBg: USt[u.status][1],
         stFg: USt[u.status][2],
@@ -185,26 +198,60 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     label,
     n: uBase.filter((u) => id === "all" || u.status === id).length,
     onClick: () => this.setState({ sUs: id }),
+    on: sUs === id,
     bg: sUs === id ? "#FDECEF" : "transparent",
     fg: sUs === id ? "#B50F35" : "#6E6668",
   }));
+  /** Leaves classes without a teacher; returns how to say so in a message. */
+  const releaseClasses = (classes) => {
+    for (const turma of classes) {
+      turma.prof = "Sem professor";
+      turma.profId = "";
+    }
+    return !classes.length
+      ? ""
+      : classes.length === 1
+        ? " · 1 turma ficou sem professor"
+        : " · " + classes.length + " turmas ficaram sem professor";
+  };
+  /** Opens the dialog that chooses the classes of a teacher (or invitee). */
+  const openAssign = (teacher) =>
+    this.setState({
+      uDet: null,
+      tAs: {
+        id: teacher.id,
+        name: teacher.name,
+        sel: Object.fromEntries(profT(teacher.id).map((t) => [t.id, true])),
+      },
+    });
   const invList = AD.invites
     .filter((v) => sUc === "all" || v.centre === curS)
     .map((v) => {
       const r = roleOf(v.role),
-        pc = rCol(r);
+        pc = rCol(r),
+        ts = profT(v.id),
+        teacher =
+          v.centre === curS &&
+          availableProfessors.find((professor) => professor.id === v.id),
+        emailedAt = this.emailedAt(v);
       return {
         email: v.email,
         name: v.name || "Nome por definir",
         role: r.name,
         rBg: pc[0],
         rFg: pc[1],
-        sent: "Enviado a " + v.sent + " · expira em 7 dias",
+        sent: emailedAt
+          ? "Enviado a " + instantDayLabel(emailedAt)
+          : (v.sent ? "Criado a " + instantDayLabel(v.sent) + " · " : "") +
+            "email não enviado",
+        busy: !!S.invBusy?.[v.id],
+        sendL: emailedAt ? "Reenviar" : "Enviar por email",
         centre: tnLabel(v.centre),
+        turmas: ts.map((t) => t.name + " · " + t.time.slice(0, 5)),
+        onTurmas: teacher ? () => openAssign(teacher) : null,
         canManage: managed.includes(v.centre) && v.role !== "gestor",
         onResend: () => {
-          v.sent = "01 Out 2026";
-          aBump("Convite reenviado para " + v.email);
+          if (!S.invBusy?.[v.id]) void this.emailInvitations([v], false);
         },
         onCopy: async () => {
           try {
@@ -221,7 +268,7 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
         },
         onRevoke: () => {
           AD.invites.splice(AD.invites.indexOf(v), 1);
-          aBump("Convite revogado");
+          aBump("Convite revogado" + releaseClasses(ts));
         },
       };
     });
@@ -270,8 +317,10 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
       }),
     ...this.sel(!!iv.cens[t.slug]),
   }));
+  // Classes belong to one teacher and to the current centre.
+  const ivTeacher = iv.role === "professor" && !!iv.cens[curS];
   const ivTurmas =
-    iv.role === "professor"
+    ivTeacher && ivEmails.length < 2
       ? D.turmas
           .filter((t) => !S.cancelledT[t.id])
           .map((t) => ({
@@ -305,7 +354,9 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
       return;
     }
     if (iv.role === "gestor") {
-      this.say("O Gestor principal é escolhido na administração da plataforma");
+      this.say(
+        "Os Gestores principais são escolhidos na administração da plataforma",
+      );
       return;
     }
     const ivFieldError = textError("Nome", iv.name, IR.invitationName);
@@ -313,24 +364,44 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
       this.say(ivFieldError);
       return;
     }
+    const made = [];
+    let assigned = 0;
     ivEmails.forEach((em) =>
-      cs.forEach((c) =>
-        AD.invites.unshift({
+      cs.forEach((c) => {
+        const invitation = {
           id: "i" + Date.now() + Math.random().toString(36).slice(2, 6),
           email: em,
           name: ivEmails.length === 1 ? iv.name.trim() : "",
           role: iv.role,
           centre: c,
-          sent: "01 Out 2026",
+          sent: nowInstant(),
           by: ME,
-        }),
-      ),
+        };
+        AD.invites.unshift(invitation);
+        made.push(invitation);
+        if (c !== curS || !ivTurmas.length) return;
+        for (const turma of D.turmas) {
+          if (!iv.turmas[turma.id] || S.cancelledT[turma.id]) continue;
+          turma.prof = invitation.name || em;
+          turma.profId = invitation.id;
+          assigned++;
+        }
+      }),
     );
     this.setState({ inv: null, sUs: "all" });
     aBump(
-      ivEmails.length === 1
-        ? "Convite enviado para " + ivEmails[0]
-        : ivEmails.length + " convites enviados",
+      made.length === 1
+        ? "A enviar o convite por email…"
+        : "A enviar os convites por email…",
+    );
+    void this.emailInvitations(
+      made,
+      true,
+      assigned
+        ? " · " +
+            assigned +
+            (assigned === 1 ? " turma atribuída" : " turmas atribuídas")
+        : "",
     );
   };
   // user detail
@@ -348,26 +419,29 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
       ini: this.ini(uD.name),
       avBg: a[0],
       avFg: a[1],
-      last: uD.last,
+      last: instantLabel(uD.last),
       stL: USt[uD.status][0],
       stBg: USt[uD.status][1],
       stFg: USt[uD.status][2],
       mfaL: "Gerida pela Google",
       mfaFg: "#1E6B43",
       self,
-      // Only the Gestor principal manages members, never another manager.
+      // Only a Gestor principal manages members, never another manager.
       notSelf: !self && canManage && !Object.values(uD.cen).includes("gestor"),
-      // Centres the user belongs to or the signed-in user manages. The
-      // Gestor principal role is shown but never edited here.
+      // Only the centres the user has access to. The Gestor principal role is
+      // shown but never edited here.
       cens: activeT
-        .filter((t) => uD.cen[t.slug] || managed.includes(t.slug))
+        .filter((t) => uD.cen[t.slug])
         .map((t) => ({
-          name: t.city,
+          name: t.city || t.name || t.slug,
           slug: t.slug,
           val: uD.cen[t.slug] || "",
           locked:
             self || !managed.includes(t.slug) || uD.cen[t.slug] === "gestor",
-          valLabel: uD.cen[t.slug] ? roleOf(uD.cen[t.slug]).name : "Sem acesso",
+          valLabel: uD.cen[t.slug]
+            ? roleOf(uD.cen[t.slug]).name +
+              (this.managerTeaches(uD, t.slug) ? " · Professor" : "")
+            : "Sem acesso",
           onChange: (e) => {
             const v = e.target.value;
             if (v === "gestor" || uD.cen[t.slug] === "gestor") return;
@@ -401,15 +475,7 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
       canRemove: canManage && !!uD.cen[curS] && uD.cen[curS] !== "gestor",
       onRemove: () => this.setState({ rmUser: uD.id }),
       onProfile: () => this.setState({ uDet: null, pfU: uD.id }),
-      onTurmas: () =>
-        this.setState({
-          uDet: null,
-          tAs: {
-            id: uD.id,
-            name: uD.name,
-            sel: Object.fromEntries(ts.map((t) => [t.id, true])),
-          },
-        }),
+      onTurmas: () => openAssign(uD),
     };
   }
   // remove a user from the current centre (asks first)
@@ -435,25 +501,12 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
           delete rmU.cen[curS];
           // Their current classes in this centre are released (archived
           // classes keep the teacher as history).
-          for (const turma of rmTurmas) {
-            turma.prof = "Sem professor";
-            turma.profId = "";
-          }
+          const released = releaseClasses(rmTurmas);
           this.setState({
             rmUser: null,
             uDet: S.uDet === rmU.id ? null : S.uDet,
           });
-          const freed = rmTurmas.length;
-          aBump(
-            rmU.name +
-              " foi removido de " +
-              tn.name +
-              (freed
-                ? freed === 1
-                  ? " · 1 turma ficou sem professor"
-                  : " · " + freed + " turmas ficaram sem professor"
-                : ""),
-          );
+          aBump(rmU.name + " foi removido de " + tn.name + released);
         },
       }
     : null;
@@ -495,6 +548,12 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     return {
       name: nm,
       email: u.email,
+      tag: u.pending
+        ? "Convite pendente"
+        : u.cen[curS] === "gestor"
+          ? "Gestor principal"
+          : "",
+      pending: !!u.pending,
       ini: this.ini(nm),
       avBg: a[0],
       avFg: a[1],
@@ -510,14 +569,7 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
           aBump(t.name + " sem professor atribuído");
         },
       })),
-      onAssign: () =>
-        this.setState({
-          tAs: {
-            id: u.id,
-            name: nm,
-            sel: Object.fromEntries(ts.map((t) => [t.id, true])),
-          },
-        }),
+      onAssign: () => openAssign(u),
     };
   });
   const freeT = D.turmas
@@ -763,7 +815,8 @@ export function settingsView(this: Logic, ctx: Record<string, any>) {
     iv: {
       ...iv,
       isInvite: true,
-      isProf: iv.role === "professor",
+      isProf: ivTeacher,
+      manyEmails: ivEmails.length > 1,
       err: ivErr,
       hasErr: !!ivErr,
       cta:
@@ -1060,8 +1113,8 @@ function certificateSettingsView(
     student: { name: "Ana Mabunda", code: "STU00001" },
     course: this.D.courses[0]?.name || "Inglês",
     className: (this.D.turmas[0]?.name as string) || "1.º Nível",
-    start: this.D.turmas[0]?.sd || "2026-02-02",
-    end: this.D.turmas[0]?.ed || "2026-06-30",
+    start: this.D.turmas[0]?.sd || currentYear() + "-02-02",
+    end: this.D.turmas[0]?.ed || currentYear() + "-06-30",
     grade: 15.4,
     centre: { name: issuer.name, city: issuer.city, logo: issuer.logo },
     settings: s,

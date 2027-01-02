@@ -21,6 +21,7 @@ Feature: Authentication with Google
     And I should see the notification "Bem-vindo, Américo"
     And the active centre should be "Matola · Patrice Lumumba"
     And the sidebar should show the signed-in user "Américo Chaquisse" with role "Gestor principal"
+    And the user menu should show the centre initials "MA"
 
   @TC-AUTH-003
   Scenario Outline: Associated staff members sign in with Google (<email>)
@@ -84,7 +85,17 @@ Feature: Authentication with Google
     And I sign in with the Google account "celeste@omniscience.co.mz"
     Then I should be on the "Painel" screen
     And the active centre should be "Maputo · Malhangalene"
+    And the user menu should show the centre initials "MP"
     And the URL should contain "tenant=1"
+
+  @TC-AUTH-015
+  Scenario: The last selected centre is restored in a browser that does not remember it
+    Given I signed in with the Google account "celeste@omniscience.co.mz"
+    When I switch to the centre "Maputo · Malhangalene"
+    And I sign out as "Celeste Muianga"
+    And this browser forgets the last selected centre
+    And I sign in with the Google account "celeste@omniscience.co.mz"
+    Then the active centre should be "Maputo · Malhangalene"
 
   @TC-AUTH-010
   Scenario: The last selected centre is remembered for each account separately

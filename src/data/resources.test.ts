@@ -5,6 +5,7 @@ import {
   COLLECTIONS,
   diffManagementData,
   disassemble,
+  validateItem,
 } from "./resources.ts";
 import { createInitialData } from "./mockServer.ts";
 
@@ -42,6 +43,39 @@ test("wire collections round-trip the application data losslessly", () => {
   assert.equal(wire.students[0].birth_date, "2003-08-20");
   assert.equal(wire["audit-events"][0].occurred_at, "2026-10-01T16:38:00");
   assert.deepEqual(wire.courses[0].price, { amount: 850, currency: "MZN" });
+});
+
+test("a cancelled charge keeps who cancelled it, when and why", () => {
+  const data = createInitialData();
+  const waived = COLLECTIONS.find(
+    (collection) => collection.name === "waived-charges",
+  )!;
+  const cancelled = { k1: "Cobrança indevida", k2: "Bolsa ou isenção" };
+  const cancelMeta = {
+    k1: { at: "2027-01-02T08:30:00Z", by: "Yolanda", note: "A pedido" },
+  };
+  // k2 was cancelled before that was recorded; k3 was restored since.
+  data.operations = {
+    cancelled,
+    cancelMeta: { ...cancelMeta, k3: { at: "", by: "", note: "" } },
+  };
+  const wire = waived.extract(data);
+  assert.deepEqual(wire, [
+    {
+      id: "k1",
+      reason: "Cobrança indevida",
+      waived_at: "2027-01-02T08:30:00Z",
+      waived_by_name: "Yolanda",
+      note: "A pedido",
+    },
+    { id: "k2", reason: "Bolsa ou isenção" },
+  ]);
+  for (const item of wire)
+    assert.equal(validateItem(waived, item.id, item), null);
+  waived.apply(data, wire);
+  assert.deepEqual(data.operations, { cancelled, cancelMeta });
+  waived.apply(data, []);
+  assert.deepEqual(data.operations, {});
 });
 
 test("student document capture metadata survives the wire round trip", () => {
@@ -268,5 +302,35 @@ test("diffs only produce writes for changed collections and items", () => {
           operation.method === "DELETE" &&
           operation.path.startsWith("/centres/c1/recurring-expenses/"),
       ),
+  );
+});
+
+test("an invitation is saved before the classes assigned to it", () => {
+  const data = createInitialData();
+  const next = structuredClone(data);
+  next.admin.invites.unshift({
+    id: "i-new",
+    email: "nova@example.com",
+    name: "",
+    role: "professor",
+    centre: "omniscience-matola",
+    sent: "",
+    by: "",
+  } as (typeof next.admin.invites)[number]);
+  Object.assign(next.records.turmas[0], {
+    prof: "nova@example.com",
+    profId: "i-new",
+  });
+  // The class carries a local id until the invitation gets its own.
+  assert.deepEqual(
+    diffManagementData(
+      data,
+      { records: next.records, admin: next.admin },
+      "omniscience-matola",
+    ).map((write) => [write.method, write.path.split("/")[3]]),
+    [
+      ["POST", "user-invitations"],
+      ["PUT", "classes"],
+    ],
   );
 });

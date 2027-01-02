@@ -44,3 +44,42 @@ Feature: Expenses
     When I open the new expense form
     And I click the button "Cancelar"
     Then I should be on the URL "/expenses"
+
+  @TC-EXP-005
+  Scenario Outline: The history of a category lists its expenses (<screen>)
+    When I open the history of the category "Renda e instalações" from "<path>"
+    Then the category history should list 8 expenses like "Renda das instalações"
+
+    Examples:
+      | screen   | path          |
+      | expenses | /expenses     |
+      | reports  | /reports/desp |
+
+  @TC-EXP-006
+  Scenario: The summary moves between months and longer periods
+    Then I should see the text "Outubro 2026"
+    And I should see the text "Mês corrente"
+    When I click the button "Ir para Setembro 2026"
+    Then I should see the text "Total do mês"
+    And the URL should contain "month=2026-09"
+    When I click the button "Ir para Agosto 2026"
+    Then the URL should contain "month=2026-08"
+    When I click the button "Voltar ao mês corrente"
+    Then I should be on the URL "/expenses"
+    When I click the button "Ir para Novembro 2026"
+    Then the expenses screen should show "despesas recorrentes previstas"
+    When I click the button "Últimos 3 meses"
+    Then the URL should contain "month=2026-08&until=2026-10"
+    And I should see the text "Ago – Out 2026"
+    And I should see the text "Total do período"
+    When I click the button "Ir para Mai – Jul 2026"
+    Then the URL should contain "month=2026-05&until=2026-07"
+    When I click the button "Ano 2025"
+    And I click the button "Ir para Ano 2026"
+    Then the URL should contain "month=2026-01&until=2026-12"
+
+  @TC-EXP-007
+  Scenario: The new expense form only offers what the app really does
+    When I open the new expense form
+    Then I should not see the text "Ler recibo"
+    And I should not see the text "Anexar documentos"

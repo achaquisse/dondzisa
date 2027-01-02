@@ -16,6 +16,8 @@ export type TableSpec = {
   money?: readonly string[];
   /** timestamptz columns, rendered on the wire as `YYYY-MM-DDTHH:MM:SSZ`. */
   instants?: readonly string[];
+  /** Columns only the database writes: read like the others, never sent. */
+  derived?: readonly string[];
   /** Columns whose null value is meaningful and kept on the wire. */
   nullable?: readonly string[];
   /** The database assigns ids (`<prefix><n>`) when the client sends none. */
@@ -70,12 +72,13 @@ export const TABLES: readonly TableSpec[] = [
       "status",
       "centre_roles",
       "sign_in_method",
-      "last_seen_label",
       "mfa_enabled",
       "created_label",
       "password_changed_label",
       "picture",
     ],
+    derived: ["last_login_at"],
+    instants: ["last_login_at"],
   },
   {
     collection: "sign-ins",
@@ -164,7 +167,9 @@ export const TABLES: readonly TableSpec[] = [
     serverIds: true,
     centreField: true,
     newestFirst: true,
-    columns: ["email", "name", "role_id", "sent_label", "invited_by_name"],
+    columns: ["email", "name", "role_id", "sent_at", "invited_by_name"],
+    derived: ["emailed_at"],
+    instants: ["sent_at", "emailed_at"],
   },
   {
     collection: "audit-events",
@@ -244,7 +249,13 @@ export const TABLES: readonly TableSpec[] = [
       "whatsapp_sent_at",
     ],
   },
-  op("waived-charges", "waived_charges", "reason"),
+  {
+    collection: "waived-charges",
+    table: "waived_charges",
+    scope: "centre",
+    columns: ["reason", "note", "waived_at", "waived_by_name"],
+    instants: ["waived_at"],
+  },
   {
     collection: "charge-discounts",
     table: "charge_discounts",
@@ -340,7 +351,11 @@ export function toRow(
   const row: Record<string, unknown> = {};
   if (typeof item.id === "string") row.id = item.id;
   if (spec.scope === "centre") row.centre_id = centre;
-  const known = new Set<string>([...STORAGE_KEYS, ...spec.columns]);
+  const known = new Set<string>([
+    ...STORAGE_KEYS,
+    ...spec.columns,
+    ...(spec.derived ?? []),
+  ]);
   for (const column of spec.columns) row[column] = item[column] ?? null;
   for (const key of spec.money ?? []) {
     known.add(key);
@@ -377,7 +392,7 @@ export function fromRow(
   if (spec.centreField) item.centre_id = row.centre_id;
   const nullable = new Set(spec.nullable ?? []);
   const instants = new Set(spec.instants ?? []);
-  for (const column of spec.columns) {
+  for (const column of [...spec.columns, ...(spec.derived ?? [])]) {
     const value = row[column];
     if (value === null || value === undefined) {
       if (nullable.has(column)) item[column] = null;

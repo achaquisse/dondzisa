@@ -1,4 +1,5 @@
 import type { Logic } from "../logic.ts";
+import { todayIso } from "../data/today.ts";
 
 /**
  * Dashboard (manager and teacher views) and the receipt of a recent payment
@@ -92,7 +93,7 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
     onClick: [
       () => this.go("reports", { repTab: "fin" }),
       () => this.go("expenses", { expCat: "all" }),
-      () => this.go("payments", { payTab: "late" }),
+      () => this.goLatePayments(),
       () => this.go("reports", { repTab: "insc" }),
     ][k],
   }));
@@ -139,7 +140,7 @@ export function dashboardView(this: Logic, ctx: Record<string, any>) {
   });
   const RP = DB.recent_payments || [];
   const whenLabel = (p) =>
-    p.paid_on === "2026-10-01" ? "Hoje" : dayLabel(p.paid_on);
+    p.paid_on === todayIso() ? "Hoje" : dayLabel(p.paid_on);
   const recentPay = RP.map((p, idx) => ({
     name: p.student_name,
     when: whenLabel(p),

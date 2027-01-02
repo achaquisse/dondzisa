@@ -1,0 +1,854 @@
+/*
+ * Phone layout (up to 767px wide). Most screens carry inline styles written for
+ * larger screens, so the rules here need !important to replace them.
+ *
+ * Classes used by the screens:
+ *   m-bar, m-tools, m-seg, m-tabs, m-chips, m-presets, m-scroll   tabs and tools
+ *   m-filters, m-search, m-action, m-dates                        filters
+ *   m-kpis, m-pager, m-hide                                       figures, pager
+ *   m-table, m-head, m-head-plain, m-row, m-row-*                 tables → cards
+ *   data-m-label                    column name shown next to (or above) a value
+ */
+@media (max-width: 1024px) {
+  /* Tablets too: one row of tabs, scrolling sideways when it does not fit. */
+  .m-seg {
+    flex-wrap: nowrap !important;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .m-seg > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 767px) {
+  html {
+    font-size: 16px;
+    --small: 12px;
+    /* Height of the bottom menu, with the phone's own bottom bar. */
+    --nav: calc(60px + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  .app-shell {
+    min-height: 100dvh;
+  }
+  [style*="font-size: 11px"] {
+    font-size: 12px !important;
+  }
+  [style*="font-size: 10px"],
+  [style*="font-size: 9px"] {
+    font-size: 11px !important;
+  }
+  [style*="font-size: 12px"] {
+    font-size: 13px !important;
+  }
+
+  /* --- Larger controls ---------------------------------------------------- */
+  :is(input, select, textarea) {
+    max-width: 100%;
+  }
+  :is(button, input, select)[style*=" height: 28px"],
+  :is(button, label, input, select)[style*=" height: 30px"],
+  :is(button, input, select)[style*=" height: 32px"],
+  :is(button, input, select)[style*=" height: 33px"],
+  :is(button, input, select)[style*=" height: 35px"],
+  :is(button, input, select)[style*=" height: 37px"],
+  :is(button, input, select)[style*=" height: 39px"] {
+    height: 42px !important;
+  }
+  button[style*="width: 28px"][style*="height: 28px"],
+  button[style*="width: 30px"][style*="height: 30px"],
+  button[style*="width: 35px"][style*="height: 35px"] {
+    min-width: 40px !important;
+    height: 40px !important;
+  }
+  :is(button, a)[style*="padding: 5px 11px"],
+  :is(button, a)[style*="padding: 6px 11px"],
+  :is(button, a)[style*="padding: 6px 12px"],
+  :is(button, a)[style*="padding: 7px 11px"],
+  :is(button, a)[style*="padding: 7px 12px"],
+  :is(button, a)[style*="padding: 8px 12px"] {
+    min-height: 38px;
+  }
+  .admin-btn,
+  .cw-btn,
+  .att-pill,
+  .report-tab,
+  .cw-tab,
+  .admin-tab {
+    min-height: 40px;
+  }
+  .admin-filters :is(input, select),
+  .admin-field :is(input, select) {
+    min-height: 42px;
+  }
+
+  /* --- Top bar ------------------------------------------------------------ */
+  .topnav-wrap {
+    padding-top: max(7px, env(safe-area-inset-top));
+  }
+  .topnav-mods {
+    display: none;
+  }
+  .topnav-search,
+  .topnav-new {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  /* The photo and the centre's initials. */
+  .topnav-user-button {
+    gap: 5px;
+    padding: 0 3px;
+    flex-shrink: 0;
+  }
+  /* The smallest phones have no room for the app's name as well. */
+  @media (max-width: 339px) {
+    .topnav-brand-name {
+      display: none;
+    }
+  }
+  .topnav-menu-item {
+    padding: 11px;
+  }
+  .topnav-menu-user,
+  .topnav-menu-new {
+    top: calc(max(7px, env(safe-area-inset-top)) + 56px);
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+  }
+  .topnav-menu-user {
+    width: min(310px, calc(100vw - 28px));
+  }
+  .page-subtitle {
+    white-space: normal;
+  }
+
+  /* --- Bottom menu -------------------------------------------------------- */
+  .bottomnav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 29;
+    display: flex;
+    height: var(--nav);
+    padding: 0 6px env(safe-area-inset-bottom);
+  }
+  /* Drawn behind, because a filter here would trap the menu's scrim. */
+  .bottomnav::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(19px) saturate(150%);
+    -webkit-backdrop-filter: blur(19px) saturate(150%);
+    border-top: 1px solid #ece7e8;
+    box-shadow: 0 -12px 28px -20px rgba(120, 20, 50, 0.3);
+  }
+  .bottomnav-tab {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 1px;
+    border: 0;
+    background: transparent;
+    color: #6e6668;
+    font-size: clamp(10px, 2.8vw, 12px);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .bottomnav-tab > span:nth-child(2) {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bottomnav-tab .topnav-icon {
+    width: 52px;
+    height: 28px;
+    border-radius: 999px;
+    font-size: 21px;
+    line-height: 28px;
+    text-align: center;
+    transition: background 0.18s ease;
+  }
+  .bottomnav-tab-active {
+    color: #b50f35;
+  }
+  .bottomnav-tab-active .topnav-icon {
+    background: #fdecef;
+    color: #d9123f;
+  }
+  .bottomnav-tab:focus-visible {
+    outline: 2px solid rgba(217, 18, 63, 0.5);
+    outline-offset: -4px;
+    border-radius: 14px;
+  }
+  .bottomnav-count,
+  .bottomnav-dot {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 7px);
+    border-radius: 999px;
+    background: #d9123f;
+    box-shadow: 0 0 0 2px #fff;
+  }
+  .bottomnav-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .bottomnav-dot {
+    top: 7px;
+    width: 8px;
+    height: 8px;
+  }
+  .bottomnav-scrim {
+    position: fixed;
+    inset: 0 0 var(--nav);
+    z-index: -2;
+    background: rgba(31, 26, 28, 0.32);
+    animation: fade 0.2s ease backwards;
+  }
+  .bottomnav-sheet {
+    position: absolute;
+    inset: auto 0 100%;
+    z-index: -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding: 14px;
+    border-radius: 22px 22px 0 0;
+    background: #fff;
+    animation: sheetUp 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .bottomnav-sheet .topnav-module {
+    min-height: 48px;
+  }
+  .app-shell main > div {
+    padding-bottom: 24px;
+  }
+  .app-shell:has(> .bottomnav) main > div {
+    padding-bottom: calc(var(--nav) + 24px);
+  }
+  .above-nav {
+    bottom: calc(var(--nav) + 12px);
+  }
+  .app-prompts {
+    right: 14px;
+    bottom: calc(var(--nav) + 12px);
+    width: calc(100vw - 28px);
+  }
+  .install-later,
+  .install-now {
+    height: 42px;
+  }
+  .install-now {
+    flex: 1;
+  }
+
+  /* --- Tabs, tools and filters -------------------------------------------- */
+  .m-seg,
+  .m-tabs,
+  .m-chips,
+  .m-presets,
+  .m-scroll,
+  .report-tabs,
+  .cw-tabs,
+  .admin-tabs {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .m-seg::-webkit-scrollbar,
+  .m-tabs::-webkit-scrollbar,
+  .m-chips::-webkit-scrollbar,
+  .m-presets::-webkit-scrollbar,
+  .m-scroll::-webkit-scrollbar,
+  .m-head::-webkit-scrollbar,
+  .report-tabs::-webkit-scrollbar,
+  .cw-tabs::-webkit-scrollbar,
+  .cw-th::-webkit-scrollbar,
+  .admin-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .m-seg > *,
+  .m-tabs > *,
+  .m-chips > *,
+  .m-presets > *,
+  .m-scroll > *,
+  .report-tabs > *,
+  .cw-tabs > *,
+  .admin-tabs > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  /* These rows run to the edge of the screen, which shows there is more. */
+  .m-presets,
+  .m-chips {
+    width: calc(100% + 28px);
+    max-width: none;
+    margin: 0 -14px;
+    padding: 2px 14px;
+    gap: 7px;
+  }
+  .m-tabs > div:empty,
+  .m-bar > div:empty,
+  .m-filters > div:empty,
+  .m-pager > div:empty {
+    display: none;
+  }
+  /* "Exportar" stays at the end of the row, as an icon. */
+  .m-tabs {
+    padding-right: 0 !important;
+  }
+  .m-tabs-end {
+    position: sticky;
+    right: 0;
+    margin-left: auto;
+    width: 56px;
+    justify-content: center;
+    border: 0 !important;
+    border-radius: 0 !important;
+    font-size: 0 !important;
+    box-shadow: -10px 0 10px #fff;
+  }
+  .m-tabs-end > span {
+    font-size: 20px !important;
+  }
+  .m-bar > .m-seg,
+  .m-bar > .report-tabs,
+  .m-tools {
+    width: 100%;
+  }
+  .m-seg > button {
+    flex-grow: 1;
+    justify-content: center;
+  }
+  .m-tools .range-pop {
+    flex: 1;
+  }
+  .range-panel {
+    left: 0;
+    right: auto;
+    width: calc(100vw - 28px);
+    transform-origin: top left;
+  }
+  .range-custom label,
+  .range-custom input {
+    min-width: 0;
+  }
+  .range-custom input,
+  .range-cancel,
+  .range-apply,
+  .range-preset {
+    height: 40px;
+  }
+  .m-tools .range-trigger {
+    width: 100%;
+    height: 42px;
+    justify-content: center;
+  }
+  .m-action {
+    flex: 1 1 130px;
+    justify-content: center;
+  }
+  .m-filters > div {
+    flex: 1 1 130px !important;
+    max-width: none !important;
+  }
+  .m-filters > .m-search {
+    flex-basis: 100% !important;
+    order: -1;
+  }
+  .m-filters select {
+    width: 100%;
+    max-width: none !important;
+  }
+  .m-dates {
+    width: 100%;
+    flex-wrap: nowrap !important;
+  }
+  .m-dates label {
+    flex: 1;
+    min-width: 0;
+  }
+  .m-dates input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+  }
+  .m-hide {
+    display: none !important;
+  }
+  .m-end {
+    margin-left: auto;
+  }
+
+  /* --- Figures and pagers ------------------------------------------------- */
+  .m-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .m-kpis > * {
+    min-width: 0;
+    padding: 13px !important;
+  }
+  .m-kpis > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .m-kpis [style*="font-size: 21px"] {
+    font-size: 19px !important;
+  }
+  .m-pager {
+    justify-content: space-between;
+  }
+  .m-pager > :last-child {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .att-pager {
+    justify-content: center;
+  }
+  .att-pager > span {
+    margin-right: auto;
+  }
+  .att-pager > div:empty {
+    flex-basis: 100% !important;
+  }
+
+  /* --- Tables become lists of cards --------------------------------------- */
+  .m-table,
+  .cw-table {
+    min-width: 0 !important;
+  }
+  .m-head-plain {
+    display: none !important;
+  }
+  /* The column names that sort turn into a row of buttons. */
+  .m-head,
+  .cw-th {
+    display: flex !important;
+    gap: 6px !important;
+    padding: 8px 14px !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+  }
+  .m-head > :not(:has(button)),
+  .cw-th > :not(button) {
+    display: none;
+  }
+  .m-head > *,
+  .cw-th > * {
+    flex-shrink: 0;
+  }
+  .m-head button,
+  .cw-th > button {
+    min-height: 34px;
+    padding: 0 11px !important;
+    border: 1px solid #ece7e8 !important;
+    border-radius: 999px;
+    background: #fff !important;
+    white-space: nowrap;
+  }
+  [data-m-label]::before {
+    content: attr(data-m-label) " ";
+    color: #7a7174;
+    font-size: var(--small);
+    font-weight: 400;
+  }
+  .m-row,
+  .cw-stu-table > .cw-tr:not(.cw-th) {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    gap: 7px 11px !important;
+    padding: 13px 14px !important;
+  }
+  .m-row > * {
+    min-width: 0;
+  }
+
+  /* Estudantes: name | state, class | phone */
+  .m-row-student > :nth-child(1),
+  .m-row-student > :nth-child(4) {
+    grid-row: 1;
+  }
+  .m-row-student > :nth-child(2),
+  .m-row-student > :nth-child(3) {
+    grid-row: 2;
+  }
+  .m-row-student > :nth-child(2) {
+    padding-left: 43px;
+  }
+  .m-row-student > :nth-child(4) {
+    justify-self: end;
+  }
+  .m-row-student > :nth-child(3) {
+    align-self: start;
+    text-align: right;
+  }
+  .m-row-student > :nth-child(5) {
+    display: none;
+  }
+
+  /* Mensalidades: student | amount, item | state, due date | actions */
+  .m-row-charge > :nth-child(3),
+  .m-row-fee > :nth-child(3) {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .m-row-charge > :nth-child(2),
+  .m-row-fee > :nth-child(2) {
+    grid-area: 2 / 1;
+  }
+  .m-row-charge > :nth-child(5),
+  .m-row-fee > :nth-child(5) {
+    grid-area: 2 / 2;
+    justify-self: end;
+    align-items: flex-end !important;
+    max-width: 42vw;
+  }
+  .m-row-charge > :nth-child(4),
+  .m-row-fee > :nth-child(4) {
+    grid-area: 3 / 1;
+    font-size: 13px;
+  }
+  .m-row-charge > :nth-child(6),
+  .m-row-fee > :nth-child(6) {
+    grid-area: 3 / 2;
+  }
+  .m-row-fee > [data-m-label] > :first-child {
+    display: inline;
+  }
+  .m-row-charge > :nth-child(2),
+  .m-row-charge > :nth-child(4) {
+    padding-left: 39px;
+  }
+
+  /* Turmas: name | state, times | teacher, places */
+  .m-row-class > :nth-child(4) {
+    grid-area: 1 / 2;
+    align-items: flex-end !important;
+  }
+  .m-row-class > :nth-child(3) {
+    grid-area: 2 / 2;
+    justify-self: end;
+    text-align: right;
+    max-width: 38vw;
+  }
+  .m-row-class > :nth-child(5) {
+    grid-column: 1;
+  }
+  .m-row-class > :nth-child(5):last-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Plano de avaliação: type | quantity, weight */
+  .m-row-test > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  /* Despesas: description | amount, date · category | state, actions */
+  .m-row-expense,
+  .m-row-history {
+    grid-template-columns: auto minmax(0, 1fr) auto !important;
+  }
+  .m-row-expense > :nth-child(2),
+  .m-row-history > :nth-child(2) {
+    grid-area: 1 / 1 / auto / span 2;
+  }
+  .m-row-expense > :nth-child(1),
+  .m-row-history > :nth-child(1) {
+    grid-area: 2 / 1;
+  }
+  .m-row-expense > :nth-child(3) {
+    grid-area: 2 / 2;
+  }
+  .m-row-expense > :nth-child(4),
+  .m-row-history > :nth-child(3) {
+    grid-area: 1 / 3;
+    text-align: right;
+  }
+  .m-row-expense > :nth-child(5),
+  .m-row-history > :nth-child(4) {
+    grid-area: 2 / 3;
+    text-align: right;
+  }
+  .m-row-expense > :nth-child(6) {
+    grid-area: 3 / 1 / auto / -1;
+  }
+  .m-row-expense > :nth-child(6):empty {
+    display: none !important;
+  }
+
+  /* Utilizadores: person | actions, role | state, access, last sign-in */
+  .m-row-user > :nth-child(6) {
+    grid-area: 1 / 2;
+  }
+  .m-row-user > :nth-child(2) {
+    grid-area: 2 / 1;
+  }
+  .m-row-user > :nth-child(5) {
+    grid-area: 2 / 2;
+  }
+  .m-row-user > :nth-child(5),
+  .m-row-user > :nth-child(6) {
+    justify-self: end;
+  }
+  .m-row-user > :nth-child(3),
+  .m-row-user > :nth-child(4) {
+    grid-column: 1 / -1;
+  }
+  .m-row-user > :nth-child(3):empty {
+    display: none !important;
+  }
+  .m-row-user > :nth-child(4) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 11px;
+  }
+
+  /* Papéis e permissões: module, then the access of each role */
+  .m-row-permission {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .m-row-permission > :first-child {
+    grid-column: 1 / -1;
+  }
+  .m-row-permission > [data-m-label]::before,
+  .m-row-report > [data-m-label]::before,
+  .cw-stu-table [data-m-label]::before {
+    display: block;
+    margin-bottom: 2px;
+  }
+
+  /* Relatórios */
+  .m-row-category > :nth-child(3) {
+    padding-left: 35px;
+  }
+  .m-row-report {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    align-items: start !important;
+  }
+  .m-row-report > :first-child {
+    grid-column: 1 / -1;
+  }
+  .m-row-report > * {
+    overflow-wrap: break-word;
+  }
+
+  /* Turma → Estudantes: student | state, three figures, certificate */
+  .cw-stu-table > .cw-tr:not(.cw-th) {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .cw-stu-table > .cw-tr:not(.cw-th) > :nth-child(1) {
+    grid-area: 1 / 1 / auto / span 2;
+  }
+  .cw-stu-table > .cw-tr:not(.cw-th) > :nth-child(5) {
+    grid-area: 1 / 3;
+    justify-self: end;
+  }
+  .cw-stu-table > .cw-tr:not(.cw-th) > :nth-child(6) {
+    grid-column: 1 / -1;
+  }
+  .cw-stu-table > .cw-tr:not(.cw-th) > :nth-child(6):has(.cw-muted) {
+    display: none;
+  }
+
+  /* Turma → Presenças: the day between its two arrows */
+  .att-daynav {
+    width: 100%;
+  }
+  .att-date {
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    padding: 0 12px;
+  }
+  .att-date-label {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  .att-round {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+  }
+  .att-daynav .att-pill {
+    flex: 1 1 100%;
+  }
+  .att-daybar > .att-pill,
+  .cw-toolbar > .cw-btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .cw-toolbar > .cw-seg {
+    flex: 1 1 auto;
+  }
+  .cw-seg button {
+    flex: 1;
+    height: 36px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .cw-switch {
+    flex: 1 1 100%;
+    height: 42px;
+  }
+  .cw-switch select {
+    flex: 1;
+    max-width: none;
+  }
+
+  /* Administração */
+  .admin-user,
+  .admin-badge {
+    display: none;
+  }
+  .admin-link {
+    min-height: 40px;
+    white-space: nowrap;
+  }
+  .admin-table,
+  .admin-table tbody {
+    display: block;
+  }
+  .admin-table thead {
+    display: none;
+  }
+  .admin-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 11px;
+    padding: 13px 14px;
+    border-bottom: 1px solid #f4f0f1;
+  }
+  .admin-table td,
+  .admin-table td.admin-wrap {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .admin-row-details td {
+    grid-column: 1 / -1;
+  }
+  /* Auditoria: user | action, description, date, module · centre */
+  .admin-audit .admin-row > :nth-child(2) {
+    grid-area: 1 / 1;
+    font-weight: 500;
+  }
+  .admin-audit .admin-row > :nth-child(3) {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .admin-audit .admin-row > :nth-child(6) {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .admin-audit .admin-row > :nth-child(5) {
+    grid-area: 3 / 1;
+  }
+  .admin-audit .admin-row > :nth-child(1) {
+    grid-area: 3 / 2;
+  }
+  .admin-audit .admin-row > :nth-child(4) {
+    display: none;
+  }
+  .admin-audit .admin-row > :nth-child(1),
+  .admin-audit .admin-row > :nth-child(5),
+  .admin-signins td:not(:nth-child(2)) {
+    color: #6e6668;
+    font-size: var(--small);
+  }
+  /* Inícios de sessão: user | state, email, date, token */
+  .admin-signins td:nth-child(2) {
+    grid-area: 1 / 1;
+    font-weight: 500;
+  }
+  .admin-signins td:nth-child(5) {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .admin-signins td:nth-child(3) {
+    grid-area: 2 / 1;
+  }
+  .admin-signins td:nth-child(1) {
+    grid-area: 2 / 2;
+  }
+  .admin-signins td:nth-child(4),
+  .admin-signins td:nth-child(6) {
+    grid-column: 1 / -1;
+  }
+
+  /* --- Dialogs come up from the bottom ------------------------------------ */
+  .sheet-layer,
+  .attr-layer {
+    place-items: end stretch !important;
+    padding: 0 !important;
+  }
+  .admin-layer {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .sheet-layer > *,
+  .attr-dialog,
+  .admin-dialog {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: calc(100dvh - 28px - env(safe-area-inset-top)) !important;
+    padding-bottom: max(18px, env(safe-area-inset-bottom)) !important;
+    border-radius: 22px 22px 0 0 !important;
+    overscroll-behavior: contain;
+    animation-name: sheetUp !important;
+  }
+  /* The student's profile and the enrolment take the whole screen. */
+  .side-sheet {
+    inset: 0 !important;
+    width: 100% !important;
+    padding-top: env(safe-area-inset-top);
+    border-radius: 0 !important;
+  }
+  /* The heading already names the current step. */
+  .wizard-steps button > span:last-child:not(:first-child) {
+    display: none;
+  }
+  .wizard-options > span:empty {
+    display: none;
+  }
+  .wizard-count {
+    visibility: hidden;
+    font-size: 0 !important;
+  }
+}
+@keyframes sheetUp {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottomnav-sheet,
+  .sheet-layer > *,
+  .attr-dialog,
+  .admin-dialog {
+    animation: none !important;
+  }
+}

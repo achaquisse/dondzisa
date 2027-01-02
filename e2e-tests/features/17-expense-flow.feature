@@ -40,7 +40,7 @@ Feature: Expense flow in a new centre
     When I open the expenses tab "Recorrentes"
     Then the expenses screen should show "Despesas recorrentes · 17 500 MTn por mês 2 activas"
     And the expenses screen should show "Renda da sala · Renda e instalações 15 000 MTn Mensal"
-    When I open the expenses tab "Este mês"
+    When I open the expenses tab "Resumo"
     Then the expenses screen should show "Outubro 2026"
     And the expenses screen should show "Pago check_circle 17 500 MTn 2 despesas pagas"
     And the expenses screen should show "Novembro · previsão 17 500 MTn 2 despesas recorrentes previstas para Novembro"
@@ -68,10 +68,8 @@ Feature: Expense flow in a new centre
     When I open the report "Facturação" from "2026-08" to "2026-10"
     Then the report should show "Despesas 24 700 MTn"
 
-  @known-defect @TC-FLOW-EXP-004
+  @TC-FLOW-EXP-004
   Scenario: A recurring expense started in August is generated for September and October
-    # Recurring expenses only generate the next month's forecast; the months between the
-    # first payment and today are never generated.
     When I register the expenses:
       | Data       | Categoria           | Descrição     | Valor | Recorrente |
       | 2026-08-05 | Renda e instalações | Renda da sala | 15000 | sim        |
@@ -81,9 +79,8 @@ Feature: Expense flow in a new centre
     When I open the report "Despesas" from "2026-08" to "2026-10"
     Then the report should show "Total no período 45 000 MTn"
 
-  @known-defect @TC-FLOW-EXP-005
+  @TC-FLOW-EXP-005
   Scenario: The recurring expense card shows its last payment
-    # The card says "Sem pagamentos" although the first month was registered as paid.
     When I register the expenses:
       | Data       | Categoria           | Descrição     | Valor | Recorrente |
       | 2026-10-01 | Renda e instalações | Renda da sala | 15000 | sim        |

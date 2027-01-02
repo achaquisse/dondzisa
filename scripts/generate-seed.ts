@@ -54,6 +54,9 @@ for (const spec of TABLES.filter((item) => item.scope === "centre"))
     ),
   );
 
+// Only the server writes this column; the demo invitations were all emailed.
+sql += "update public.user_invitations set emailed_at = sent_at;\n\n";
+
 sql += "select private.sync_id_sequences();\n\n";
 
 sql +=

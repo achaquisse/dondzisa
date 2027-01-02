@@ -31,9 +31,10 @@ async function waitUntilUp(url, timeoutMs = 60_000) {
 
 async function startVite(url, port, env) {
   if (await isUp(url)) return;
+  // Vite refuses a second server for the same project unless told otherwise.
   const child = spawn(
     process.execPath,
-    [path.join(webRoot, "node_modules/vite/bin/vite.js"), "--port", String(port), "--strictPort"],
+    [path.join(webRoot, "node_modules/vite/bin/vite.js"), "--port", String(port), "--strictPort", "--bypass-lock"],
     { cwd: webRoot, env: { ...process.env, ...env }, stdio: "ignore" },
   );
   children.push(child);

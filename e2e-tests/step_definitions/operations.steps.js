@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-const { I, attendancePage, gradesPage, coursesPage, paymentsPage, expensesPage, searchPalette } = inject();
+const { I, attendancePage, gradesPage, coursesPage, paymentsPage, expensesPage, searchPalette, settingsPage } = inject();
 
 Then("I should see the dashboard cards:", (table) => {
   for (const [card] of table.parse().raw()) I.waitForText(card.trim(), 10, "main");
@@ -145,6 +145,10 @@ When("I pay the first overdue fee of {string} and a discount of {string} for {st
   paymentsPage.pay();
 });
 
+When("I cancel the first overdue fee of {string} because of {string}", (student, reason) => {
+  paymentsPage.cancelFeeOf(student, reason);
+});
+
 When("I open the payment dialog for the first overdue fee", () => {
   paymentsPage.openFirstPaymentDialog();
 });
@@ -194,6 +198,14 @@ When("I submit the expense form", () => {
   expensesPage.submit();
 });
 
+When("I open the history of the category {string} from {string}", (category, path) => {
+  expensesPage.openCategoryHistory(category, path);
+});
+
+Then("the category history should list {int} expenses like {string}", (count, title) => {
+  expensesPage.seeHistory(count, title);
+});
+
 When("I open the global search", () => {
   searchPalette.open();
 });
@@ -216,4 +228,32 @@ When("I select the search result {string}", (name) => {
 
 Then("I should see the search box", () => {
   I.waitForElement(searchPalette.input, 5);
+});
+
+When("I invite {string} as a teacher of {string}", (email, classLabel) => {
+  settingsPage.inviteTeacher(email, classLabel);
+});
+
+When("the platform administration sets up the email of the centre", () => {
+  I.setUpCentreEmail("omniscience-matola", "centro@omniscience.co.mz");
+});
+
+When("I assign the class {string} to {string}", (classLabel, user) => {
+  settingsPage.assignClass(user, classLabel);
+});
+
+When("I open the access of the user {string}", (user) => {
+  settingsPage.openUser(user);
+});
+
+When("I give the user the role {string} in the centre {string}", (role, centreSlug) => {
+  I.selectUserCentreRole(centreSlug, role);
+});
+
+Then("the user should have access to the centres {string}", async (slugs) => {
+  await I.seeUserCentres(slugs.split(", "));
+});
+
+Then("I should see {int} class(es)", (count) => {
+  I.waitButtonCount("\\d{2}:\\d{2}–\\d{2}:\\d{2}", count, "main");
 });

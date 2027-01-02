@@ -1,8 +1,14 @@
 import { chargeReceipt } from "../data/listViews.ts";
 import { daysBetween, isoLabel, tuitionRules } from "../data/tuition.ts";
-import { TODAY_ISO } from "./shared.ts";
+import {
+  currentMonth,
+  currentYear,
+  receiptNumber,
+  todayIso,
+  todayLabel,
+} from "../data/today.ts";
 import { isEnrolmentFeeKey } from "../data/enrolmentYears.ts";
-import { comparePt } from "../data/intl.ts";
+import { comparePt, instantLabel } from "../data/intl.ts";
 import { discountLabel } from "../data/discounts.ts";
 import { safeFileName } from "../data/reportExport.ts";
 import type { Logic } from "../logic.ts";
@@ -82,7 +88,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       "Taxa de cobrança",
       pRate + "%",
       pRate >= 90 ? "#1E6B43" : "#1F1A1C",
-      "Meta do centro: 90%",
+      "Do valor das mensalidades do período",
     ],
     [
       "Descontos",
@@ -99,18 +105,25 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
       })(),
     ],
   ].map(([label, val, fg, sub]) => ({ label, val, fg, sub }));
-  // Today's month, the last three, the coming months and today's year.
-  const month = TODAY_ISO.slice(0, 7),
-    year = TODAY_ISO.slice(0, 4);
+  // Today's month, the last three, the coming months and today's year; also
+  // the year before when it has tuition, so what it left unpaid stays at hand.
+  const month = currentMonth(),
+    year = currentYear(),
+    lastYear = String(+year - 1);
+  const yearPreset = (y) => ["Ano " + y, y + "-01-01", y + "-12-31"];
   const payPresets = [
     ["Este mês", monthStart(month, 0), monthEnd(month, 0)],
     ["Últimos 3 meses", monthStart(month, -2), monthEnd(month, 0)],
     ["Próximos meses", monthStart(month, 1), monthEnd(month, 12)],
-    ["Ano " + year, year + "-01-01", year + "-12-31"],
+    yearPreset(year),
+    ...(allCh.some((c) => (c.dueIso || "").startsWith(lastYear))
+      ? [yearPreset(lastYear)]
+      : []),
   ].map(([label, a, b]) => {
     const on = pFrom === a && pTo === b;
     return {
       label,
+      on,
       onClick: () => this.setState({ pFrom: a, pTo: b, pPage: 0 }),
       bg: on ? "#1F1A1C" : "#fff",
       fg: on ? "#fff" : "#3D3538",
@@ -135,6 +148,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
     label,
     n: id === "all" ? qCh.length : cntOf(qCh, id),
     onClick: () => this.setState({ payTab: id, pPage: 0 }),
+    on: S.payTab === id,
     bg: S.payTab === id ? "#FDECEF" : "transparent",
     fg: S.payTab === id ? "#B50F35" : "#6E6668",
   }));
@@ -224,7 +238,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
         ? pi.date + " · Recibo Nº " + pi.no
         : c.st === "late"
           ? "Há " +
-            Math.max(1, daysBetween(c.dueIso || TODAY_ISO, TODAY_ISO)) +
+            Math.max(1, daysBetween(c.dueIso || todayIso(), todayIso())) +
             " dias" +
             (c.fine ? " · multa " + fmt(c.fine) : "")
           : c.st === "pending"
@@ -282,22 +296,15 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
               ? ""
               : "Anulada automaticamente ao registar a desistência. As mensalidades posteriores à data de saída deixam de ser cobradas.",
         hasNote: !!(meta && meta.note) || !manual,
+        // Only what was recorded: older cancellations do not say by whom.
         rows: [
-          [
-            "Anulada em",
-            meta ? meta.date : manual ? "01 Out 2026" : "07 Jul 2026",
-          ],
-          [
-            "Anulada por",
-            meta
-              ? meta.by
-              : manual
-                ? "Yolanda Mabunda"
-                : "Sistema · desistência",
-          ],
+          ["Anulada em", manual ? instantLabel(meta?.at) : ""],
+          ["Anulada por", manual ? meta?.by : "Sistema · desistência"],
           ["Vencimento original", c.due],
           ["Turma", c.turma],
-        ].map(([k, v]) => ({ k, v })),
+        ]
+          .filter(([, v]) => v)
+          .map(([k, v]) => ({ k, v })),
         canRestore: c.canRestore,
         onRestore: () => {
           c.onRestoreCharge();
@@ -490,7 +497,7 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
                   amt: discount.amt,
                   reason: discount.reason,
                   by: byName,
-                  date: "01 Out 2026",
+                  date: todayLabel(),
                 },
               }
             : st.disc,
@@ -499,8 +506,8 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
             ...st.payInfo,
             [k]: {
               ref: "—",
-              date: "01 Out 2026",
-              no: "2026/" + (st.rc ?? 1),
+              date: todayLabel(),
+              no: receiptNumber(st.rc),
               by: byName || "—",
               gross: pmGross,
               ...(fine ? { fine } : {}),
@@ -516,8 +523,8 @@ export function paymentsView(this: Logic, ctx: Record<string, any>) {
         (discount.amt >= pmGross
           ? "Mensalidade isenta (desconto de 100%)"
           : "Pagamento registado") +
-          " · Recibo Nº 2026/" +
-          (S.rc ?? 1) +
+          " · Recibo Nº " +
+          receiptNumber(S.rc) +
           (discount.amt && discount.amt < pmGross
             ? " · desconto de " + fmt(discount.amt)
             : "") +

@@ -21,7 +21,7 @@ import {
   taxIdError,
   textError,
 } from "../data/inputRules.ts";
-import { EMAIL_PATTERN } from "../data/administration.ts";
+import { EMAIL_PATTERN, MAX_CENTRE_MANAGERS } from "../data/administration.ts";
 import { ADMIN_PATH, adminTabFromPath } from "../router/paths.ts";
 import type { AdminTab } from "../router/paths.ts";
 import { APP_NAME, BrandMark } from "../components/BrandLogo.tsx";
@@ -31,8 +31,10 @@ import {
   SenderField,
 } from "../components/ReceiptDeliverySettings.tsx";
 import { isEmail, whatsappNumber } from "../data/receiptDelivery.ts";
+import { instantDayLabel } from "../data/intl.ts";
 import {
   createCentre,
+  emailManager,
   fetchAdminCentres,
   fetchReceiptDelivery,
   saveCentreCredentials,
@@ -46,13 +48,15 @@ import {
 import type {
   AdminCentre,
   CentreInput,
+  CentreManager,
   ReceiptDeliveryAdmin,
 } from "./adminApi.ts";
 import { enterCentre, leaveCentre } from "./centreAccess.ts";
+import { tabRow } from "../components/tabRow.ts";
 
 /**
- * Platform administration (/administrator): centres and their Gestor
- * principal, the audit trail and the sign-ins of every centre. Only the
+ * Platform administration (/administrator): centres and their Gestores
+ * principais, the audit trail and the sign-ins of every centre. Only the
  * whitelisted platform administrators get in; the API enforces the same.
  */
 export function AdministratorArea({ onSignOut }: { onSignOut: () => void }) {
@@ -161,7 +165,7 @@ export function AdministratorArea({ onSignOut }: { onSignOut: () => void }) {
               todos os centros
             </div>
           </header>
-          <nav className="admin-tabs" aria-label="Administração">
+          <nav ref={tabRow} className="admin-tabs" aria-label="Administração">
             {tabs.map(([id, label, icon]) => (
               <button
                 key={id}
@@ -240,8 +244,7 @@ function Notice({
 
 const errorMessage = (error: unknown) => {
   const problem = toApiError(error);
-  if (problem.status === 409)
-    return "Já existe um centro com este ID, ou o centro já tem um Gestor principal.";
+  if (problem.status === 409) return "Já existe um centro com este ID.";
   if (problem.status === 403) return "Não tem permissão para esta operação.";
   return problem.message || "Não foi possível guardar.";
 };
@@ -310,9 +313,13 @@ type CentreForm = {
   taxId: string;
   phone: string;
   email: string;
-  managerEmail: string;
-  managerName: string;
+  /** The centre's current Gestores principais that stay. */
+  managers: CentreManager[];
+  /** Rows for the Gestores principais to add. */
+  added: { email: string; name: string }[];
 };
+
+const NO_MANAGER = { email: "", name: "" };
 
 const EMPTY_FORM: CentreForm = {
   mode: "new",
@@ -325,8 +332,8 @@ const EMPTY_FORM: CentreForm = {
   taxId: "",
   phone: "",
   email: "",
-  managerEmail: "",
-  managerName: "",
+  managers: [],
+  added: [NO_MANAGER],
 };
 
 function formFor(centre: AdminCentre): CentreForm {
@@ -343,8 +350,8 @@ function formFor(centre: AdminCentre): CentreForm {
     taxId: text("tax_id"),
     phone: text("phone"),
     email: text("email"),
-    managerEmail: centre.manager?.email ?? "",
-    managerName: centre.manager?.name ?? "",
+    managers: centre.managers,
+    added: centre.managers.length ? [] : [NO_MANAGER],
   };
 }
 
@@ -399,6 +406,40 @@ function CentresTab({ me }: { me: AdminSelf }) {
     onError: (error) => setNotice({ tone: "error", text: errorMessage(error) }),
   });
 
+  // Emails the invitations of Gestores principais. `done` is what was saved
+  // before, to say in the same message.
+  const invite = useMutation({
+    mutationFn: async ({
+      centre,
+      managers,
+    }: {
+      centre: AdminCentre;
+      managers: CentreManager[];
+      done?: string;
+    }) => {
+      for (const manager of managers) await emailManager(centre.id, manager);
+    },
+    onSuccess: (_, { managers, done }) =>
+      setNotice({
+        tone: "ok",
+        text:
+          (done ? done + " · convite" : "Convite") +
+          ` enviado por email para ${managers.map((m) => m.email).join(", ")}`,
+      }),
+    onError: (error, { managers, done }) =>
+      setNotice({
+        tone: "error",
+        text:
+          (done
+            ? `${done} · convite criado para ${managers.map((m) => m.email).join(", ")}, mas o email não foi enviado: `
+            : "Email não enviado: ") +
+          (toApiError(error).status === 409
+            ? "o centro ainda não tem o envio de emails configurado. Configure-o em «Recibos» e envie depois o convite."
+            : errorMessage(error)),
+      }),
+    onSettled: () => void refresh(),
+  });
+
   if (centres.isPending)
     return <div className="min-h-40" role="status" aria-label="A carregar" />;
   if (centres.isError)
@@ -409,9 +450,8 @@ function CentresTab({ me }: { me: AdminSelf }) {
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[#6e6668]">
-          {items.length} {items.length === 1 ? "centro" : "centros"} · cada
-          centro tem um único Gestor principal, que convida os restantes
-          utilizadores.
+          {items.length} {items.length === 1 ? "centro" : "centros"} · os
+          Gestores principais de cada centro convidam os restantes utilizadores.
         </p>
         <PrimaryButton onClick={() => setForm(EMPTY_FORM)}>
           <Icon name="add" />
@@ -484,20 +524,38 @@ function CentresTab({ me }: { me: AdminSelf }) {
               </div>
               <div className="admin-manager">
                 <Icon name="workspace_premium" />
-                <div className="min-w-0">
-                  <div className="text-xs text-[#6e6668]">Gestor principal</div>
-                  {centre.manager ? (
-                    <>
-                      <div className="truncate font-medium">
-                        {centre.manager.name || centre.manager.email}
-                      </div>
-                      <div className="truncate text-xs text-[#6e6668]">
-                        {centre.manager.email}
-                        {centre.manager.status === "invited"
-                          ? " · convite pendente"
-                          : ""}
-                      </div>
-                    </>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-[#6e6668]">
+                    {centre.managers.length > 1
+                      ? `Gestores principais · ${centre.managers.length}`
+                      : "Gestor principal"}
+                  </div>
+                  {centre.managers.length ? (
+                    <ul className="admin-managers">
+                      {centre.managers.map((manager) => (
+                        <li
+                          key={manager.email}
+                          className="flex items-center gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <ManagerSummary manager={manager} />
+                          </div>
+                          {manager.invitation_id && !archived ? (
+                            <button
+                              type="button"
+                              className="admin-link"
+                              disabled={invite.isPending}
+                              aria-label={`${manager.emailed_at ? "Reenviar" : "Enviar"} o convite de ${manager.name || manager.email} por email`}
+                              onClick={() =>
+                                invite.mutate({ centre, managers: [manager] })
+                              }
+                            >
+                              {manager.emailed_at ? "Reenviar" : "Enviar"}
+                            </button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
                   ) : (
                     <div className="font-medium text-[#b50f35]">
                       Sem Gestor principal
@@ -597,16 +655,20 @@ function CentresTab({ me }: { me: AdminSelf }) {
           taken={items.map((item) => item.id)}
           onClose={() => setForm(null)}
           onSaved={(centre, created) => {
+            const before = new Set(
+              form.centre?.managers.map((manager) => manager.email),
+            );
+            const invited = centre.managers.filter(
+              (manager) =>
+                manager.status === "invited" && !before.has(manager.email),
+            );
             setForm(null);
-            setNotice({
-              tone: "ok",
-              text: created
-                ? `Centro criado · ${centre.id}` +
-                  (centre.manager?.status === "invited"
-                    ? ` · convite enviado a ${centre.manager.email}`
-                    : "")
-                : "Centro actualizado",
-            });
+            const done = created
+              ? `Centro criado · ${centre.id}`
+              : "Centro actualizado";
+            setNotice({ tone: "ok", text: done });
+            if (invited.length)
+              invite.mutate({ centre, managers: invited, done });
             void refresh();
           }}
         />
@@ -618,7 +680,7 @@ function CentresTab({ me }: { me: AdminSelf }) {
 /**
  * The direct delivery of a centre's receipts: the sender email address
  * (Resend) and WhatsApp number (Twilio) and the providers' credentials. The
- * centre's Gestor principal only switches each channel on or off.
+ * centre's Gestores principais only switch each channel on or off.
  */
 function ReceiptDeliveryDialog({
   centre,
@@ -742,8 +804,9 @@ function ReceiptDeliveryDialog({
               Recibos · {centre.name}
             </h2>
             <p className="text-[#6e6668]">
-              Remetentes e credenciais do envio directo de recibos. O Gestor
-              principal do centro apenas activa ou desactiva cada canal.
+              Remetentes e credenciais do envio directo de recibos. Os Gestores
+              principais do centro apenas activam ou desactivam cada canal. O
+              email serve também para enviar os convites do centro.
             </p>
           </div>
           <SecondaryButton onClick={onClose} aria-label="Fechar">
@@ -779,6 +842,24 @@ function ReceiptDeliveryDialog({
           : null}
       </div>
     </div>
+  );
+}
+
+function ManagerSummary({ manager }: { manager: CentreManager }) {
+  return (
+    <>
+      <div className="truncate font-medium">
+        {manager.name || manager.email}
+      </div>
+      <div className="truncate text-xs text-[#6e6668]">
+        {manager.email}
+        {manager.status !== "invited"
+          ? ""
+          : manager.emailed_at
+            ? " · convite enviado a " + instantDayLabel(manager.emailed_at)
+            : " · convite pendente, email não enviado"}
+      </div>
+    </>
   );
 }
 
@@ -829,9 +910,30 @@ function CentreDialog({
   const idFormat =
     /^[a-z0-9]+(-[a-z0-9]+)*$/.test(form.id) && form.id.length >= 3;
   const idTaken = isNew && taken.includes(form.id);
-  const managerChanged =
-    form.managerEmail.trim().toLowerCase() !==
-    (initial.centre?.manager?.email ?? "").toLowerCase();
+  const setAdded = (index: number, change: Partial<typeof NO_MANAGER>) =>
+    setForm((current) => ({
+      ...current,
+      added: current.added.map((row, at) =>
+        at === index ? { ...row, ...change } : row,
+      ),
+    }));
+  // Rows left empty are ignored.
+  const added = form.added
+    .map((row) => ({
+      email: row.email.trim().toLowerCase(),
+      name: row.name.trim(),
+    }))
+    .filter((row) => row.email || row.name);
+  const managers = [
+    ...form.managers.map(({ email, name }) => ({
+      email: email.toLowerCase(),
+      name,
+    })),
+    ...added,
+  ];
+  const managersChanged =
+    added.length > 0 ||
+    form.managers.length !== (initial.centre?.managers.length ?? 0);
 
   const save = useMutation({
     mutationFn: (input: CentreInput) =>
@@ -842,7 +944,8 @@ function CentreDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const managerEmail = form.managerEmail.trim().toLowerCase();
+    const emails = managers.map((manager) => manager.email);
+    const repeated = emails.find((email, at) => emails.indexOf(email) !== at);
     const problem = firstError(
       !form.name.trim() || !form.city.trim()
         ? "Indique o nome e a localização"
@@ -857,14 +960,15 @@ function CentreDialog({
       phoneError("Telefone", form.phone, IR.centrePhone),
       textError("Email", form.email, IR.centreEmail),
       textError("Endereço", form.address, IR.centreAddress),
-      isNew && !managerEmail ? "Indique o email do Gestor principal" : "",
-      managerEmail && !EMAIL_PATTERN.test(managerEmail)
+      (isNew || managersChanged) && !managers.length
+        ? "Indique pelo menos um Gestor principal"
+        : "",
+      added.some((manager) => !EMAIL_PATTERN.test(manager.email))
         ? "Email do Gestor principal inválido"
         : "",
-      textError(
-        "Nome do Gestor principal",
-        form.managerName,
-        IR.invitationName,
+      repeated ? `${repeated} está repetido nos Gestores principais` : "",
+      ...added.map((manager) =>
+        textError("Nome do Gestor principal", manager.name, IR.invitationName),
       ),
     );
     if (problem) {
@@ -882,9 +986,7 @@ function CentreDialog({
       phone: form.phone,
       email: form.email,
       status: initial.centre?.status === "archived" ? "archived" : "active",
-      ...(isNew || managerChanged
-        ? { manager_email: managerEmail, manager_name: form.managerName }
-        : {}),
+      ...(isNew || managersChanged ? { managers } : {}),
     });
   };
 
@@ -965,27 +1067,85 @@ function CentreDialog({
           <input value={form.address} onChange={set("address")} />
         </Field>
         <fieldset className="admin-fieldset">
-          <legend>Gestor principal</legend>
+          <legend>Gestores principais</legend>
           <p className="text-xs text-[#6e6668]">
-            O único utilizador que convida e gere os restantes membros do
-            centro. Sem conta, recebe um convite e fica com o papel ao iniciar
-            sessão com este email.
-            {!isNew && initial.centre?.manager
-              ? " Ao trocar, o gestor actual passa a Secretaria."
+            Têm acesso total ao centro e gerem os restantes membros. Quem ainda
+            não tem conta fica com o papel ao iniciar sessão com o email
+            indicado.
+            {form.managers.length
+              ? " Quem for retirado continua no centro como Secretaria."
               : ""}
           </p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Email">
-              <input
-                value={form.managerEmail}
-                onChange={set("managerEmail")}
-                type="email"
-                placeholder="gestor@exemplo.co.mz"
-              />
-            </Field>
-            <Field label="Nome (opcional)">
-              <input value={form.managerName} onChange={set("managerName")} />
-            </Field>
+          {form.managers.length ? (
+            <ul className="admin-managers">
+              {form.managers.map((manager) => (
+                <li key={manager.email} className="admin-manager-row">
+                  <div className="min-w-0 flex-1">
+                    <ManagerSummary manager={manager} />
+                  </div>
+                  <button
+                    type="button"
+                    className="admin-link"
+                    title="Retirar Gestor principal"
+                    aria-label={`Retirar ${manager.name || manager.email}`}
+                    onClick={() =>
+                      setForm((current) => ({
+                        ...current,
+                        managers: current.managers.filter(
+                          (item) => item !== manager,
+                        ),
+                      }))
+                    }
+                  >
+                    <Icon name="person_remove" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {form.added.map((row, index) => (
+            <div
+              key={index}
+              role="group"
+              aria-label={`Novo Gestor principal ${index + 1}`}
+              className="grid gap-3 sm:grid-cols-2"
+            >
+              <Field label="Email">
+                <input
+                  value={row.email}
+                  onChange={(event) =>
+                    setAdded(index, { email: event.target.value })
+                  }
+                  type="email"
+                  autoCapitalize="none"
+                  placeholder="gestor@exemplo.co.mz"
+                />
+              </Field>
+              <Field label="Nome (opcional)">
+                <input
+                  value={row.name}
+                  onChange={(event) =>
+                    setAdded(index, { name: event.target.value })
+                  }
+                />
+              </Field>
+            </div>
+          ))}
+          <div>
+            <SecondaryButton
+              disabled={
+                form.managers.length + form.added.length >= MAX_CENTRE_MANAGERS
+              }
+              onClick={() =>
+                setForm((current) => ({
+                  ...current,
+                  added: [...current.added, NO_MANAGER],
+                }))
+              }
+            >
+              <Icon name="person_add" />
+              Adicionar Gestor principal
+            </SecondaryButton>
           </div>
         </fieldset>
         {error ? <Notice tone="error">{error}</Notice> : null}
@@ -1159,7 +1319,7 @@ function AuditTab() {
         <Notice tone="error">Não foi possível carregar a auditoria.</Notice>
       ) : (
         <div className="admin-card p-0">
-          <table className="admin-table">
+          <table className="admin-table admin-audit">
             <thead>
               <tr>
                 <th>Data</th>
@@ -1289,7 +1449,7 @@ function SignInsTab() {
     );
   return (
     <section className="admin-card p-0">
-      <table className="admin-table">
+      <table className="admin-table admin-signins">
         <thead>
           <tr>
             <th>Data</th>
@@ -1310,7 +1470,9 @@ function SignInsTab() {
                 <td>{dateTime(item.signed_in_at)}</td>
                 <td>{String(item.user_name ?? "—")}</td>
                 <td>{String(item.email ?? "—")}</td>
-                <td>{dateTime(item.token_expires_at)}</td>
+                <td data-m-label="Validade do token">
+                  {dateTime(item.token_expires_at)}
+                </td>
                 <td>
                   <span
                     className={
@@ -1320,7 +1482,11 @@ function SignInsTab() {
                     {valid ? "Válido" : "Expirado"}
                   </span>
                 </td>
-                <td className="font-mono text-xs" title={fingerprint}>
+                <td
+                  data-m-label="Impressão digital"
+                  className="font-mono text-xs"
+                  title={fingerprint}
+                >
                   {fingerprint.slice(0, 16)}…
                 </td>
               </tr>

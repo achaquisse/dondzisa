@@ -5,6 +5,7 @@ import { ClassAttendance } from "../components/ClassAttendance.tsx";
 import { GradeInput } from "../components/GradeInput.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { CertificateDialog } from "../components/CertificateDialog.tsx";
+import { tabRow } from "../components/tabRow.ts";
 
 function Icon({ name }: { name: string }) {
   return (
@@ -179,7 +180,7 @@ function Header({ cw }) {
           {t(cw.readOnlyNote)}
         </div>
       ) : null}
-      <div className="cw-tabs" role="tablist">
+      <div ref={tabRow} className="cw-tabs" role="tablist">
         {cw.tabs.map((tab) => (
           <button
             key={tab.id}
@@ -237,9 +238,9 @@ function StudentsTab({ cw }) {
                   <small>{r.code}</small>
                 </span>
               </button>
-              <span>{r.rate}</span>
-              <span>{r.freq}</span>
-              <strong>{r.final}</strong>
+              <span data-m-label={t(cw.stuHd.rate.label)}>{r.rate}</span>
+              <span data-m-label={t(cw.stuHd.freq.label)}>{r.freq}</span>
+              <strong data-m-label={t(cw.stuHd.fin.label)}>{r.final}</strong>
               <span>
                 <Chip c={r.chip} />
               </span>

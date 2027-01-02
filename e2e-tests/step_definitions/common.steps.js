@@ -97,6 +97,23 @@ Then("I should see the text {string}", (text) => {
   I.waitForText(text, 10);
 });
 
+/** "02 Jan 2027" in Maputo, as the app writes dates. */
+function todayLabel() {
+  const [day, month, year] = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Maputo" })
+    .format(new Date())
+    .split("/");
+  const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+  return `${day} ${months[month - 1]} ${year}`;
+}
+
+Then("I should see today's date", () => {
+  I.waitForText(todayLabel(), 5);
+});
+
+Then("I should see today's date after {string}", (text) => {
+  I.waitForText(`${text} ${todayLabel()}`, 5);
+});
+
 Then("I should not see the text {string}", (text) => {
   I.dontSee(text);
 });
@@ -127,4 +144,26 @@ Then("the sidebar menu should contain exactly:", (table) => {
 
 Then("the page should not scroll horizontally", () => {
   I.seeNoHorizontalOverflow();
+});
+
+Then("its lists should fit the screen", () => {
+  I.seeListsFitTheScreen(".m-table, .cw-table, .admin-table");
+});
+
+Given("the browser can install the application", () => {
+  I.offerInstallation();
+});
+
+Then("I should be invited to install the application", () => {
+  I.waitForElement({ css: '[data-testid="install-prompt"]' }, 10);
+});
+
+Then("I should not be invited to install the application", () => {
+  // The invitation comes a few seconds after the first screen.
+  I.wait(4);
+  I.dontSeeElement({ css: '[data-testid="install-prompt"]' });
+});
+
+Then("the browser should ask to install the application", () => {
+  I.waitForElement({ css: 'html[data-install-dialog="open"]' }, 5);
 });

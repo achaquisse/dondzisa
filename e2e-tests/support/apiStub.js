@@ -32,7 +32,9 @@ export async function installApiStub(page, { failGets = 0, failPuts = 0, putStat
       state.gets += 1;
       if (consume("getFailuresLeft")) return route.fulfill(problem(503, "Service Unavailable"));
     }
-    if (method === "PUT" || method === "DELETE") {
+    // Remembering the user's centre is not one of the user's own changes.
+    const isLastCentre = pathname.endsWith("/api/users/self/last-centre");
+    if ((method === "PUT" || method === "DELETE") && !isLastCentre) {
       state.puts += 1;
       if (consume("putFailuresLeft")) return route.fulfill(problem(putStatus, "Rejected by server"));
     }

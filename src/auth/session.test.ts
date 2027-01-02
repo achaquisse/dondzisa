@@ -51,6 +51,18 @@ test("a last selected centre that is no longer associated falls back to the firs
   assert.equal(pickCentre([], "omniscience-matola"), null);
 });
 
+test("the centre saved in the account comes before this browser's", () => {
+  assert.equal(
+    pickCentre(centres, "omniscience-maputo", "omniscience-matola")?.slug,
+    "omniscience-maputo",
+  );
+  for (const saved of [null, undefined, "saber-mais-beira"])
+    assert.equal(
+      pickCentre(centres, saved, "omniscience-maputo")?.slug,
+      "omniscience-maputo",
+    );
+});
+
 test("the last selected centre is remembered per email", () => {
   const storage = memoryStorage();
   assert.equal(readLastCentre("celeste@omniscience.co.mz", storage), null);

@@ -133,7 +133,6 @@ class MockSeed {
           "americo@omniscience.co.mz",
           "84 300 1201",
           { [M]: "gestor", [P]: "gestor" },
-          "Agora",
           true,
         ],
         [
@@ -142,7 +141,6 @@ class MockSeed {
           "yolanda@omniscience.co.mz",
           "84 220 4410",
           { [M]: "secretaria" },
-          "Há 2 h",
           false,
         ],
         [
@@ -151,7 +149,6 @@ class MockSeed {
           "valter@omniscience.co.mz",
           "84 611 0932",
           { [M]: "professor", [P]: "professor" },
-          "Hoje 08:12",
           false,
         ],
         [
@@ -160,7 +157,6 @@ class MockSeed {
           "olivia@omniscience.co.mz",
           "87 554 2210",
           { [M]: "professor" },
-          "Ontem",
           false,
         ],
         [
@@ -169,7 +165,6 @@ class MockSeed {
           "gerson@omniscience.co.mz",
           "84 112 7765",
           { [M]: "professor" },
-          "Hoje 15:01",
           false,
         ],
         [
@@ -178,7 +173,6 @@ class MockSeed {
           "argelio@omniscience.co.mz",
           "86 330 1189",
           { [M]: "professor" },
-          "Há 3 dias",
           false,
         ],
         [
@@ -187,7 +181,6 @@ class MockSeed {
           "laercio@omniscience.co.mz",
           "84 908 3321",
           { [M]: "professor" },
-          "Há 5 dias",
           false,
         ],
         [
@@ -196,7 +189,6 @@ class MockSeed {
           "celeste@omniscience.co.mz",
           "84 771 2034",
           { [M]: "secretaria", [P]: "secretaria" },
-          "Hoje 09:40",
           true,
         ],
         [
@@ -205,7 +197,6 @@ class MockSeed {
           "pedro@omniscience.co.mz",
           "87 201 4456",
           { [P]: "secretaria" },
-          "Há 3 semanas",
           false,
           "suspended",
         ],
@@ -215,7 +206,6 @@ class MockSeed {
           "laura@sabermais.co.mz",
           "86 445 9012",
           { [B]: "gestor" },
-          "Ontem",
           true,
         ],
       ] as Array<
@@ -225,18 +215,16 @@ class MockSeed {
           string,
           string,
           Record<string, string>,
-          string,
           boolean,
           string?,
         ]
       >
-    ).map(([id, name, email, phone, cen, last, mfa, status], i) => ({
+    ).map(([id, name, email, phone, cen, mfa, status], i) => ({
       id,
       name,
       email,
       phone,
       cen,
-      last,
       mfa,
       status: status || "active",
       auth: "google",
@@ -272,7 +260,8 @@ class MockSeed {
         name: "Helena Macamo",
         role: "professor",
         centre: M,
-        sent: "28 Set 2026",
+        sent: "2026-09-28T08:20:00Z",
+        emailed: "2026-09-28T08:20:00Z",
         by: "Américo Chaquisse",
       },
       {
@@ -281,7 +270,8 @@ class MockSeed {
         name: "",
         role: "secretaria",
         centre: M,
-        sent: "30 Set 2026",
+        sent: "2026-09-30T13:05:00Z",
+        emailed: "2026-09-30T13:05:00Z",
         by: "Américo Chaquisse",
       },
       {
@@ -290,7 +280,8 @@ class MockSeed {
         name: "João Cumbe",
         role: "professor",
         centre: P,
-        sent: "25 Set 2026",
+        sent: "2026-09-25T09:40:00Z",
+        emailed: "2026-09-25T09:40:00Z",
         by: "Américo Chaquisse",
       },
     ];
@@ -582,6 +573,13 @@ class MockSeed {
           .replace(".000", ""),
       };
     });
+    // Users who never signed in have no last login.
+    for (const { userId, at } of signIns) {
+      const user = users.find((item) => item.id === userId)! as {
+        last?: string;
+      };
+      if (!user.last || user.last < at) user.last = at;
+    }
     this._A = {
       roles,
       users,

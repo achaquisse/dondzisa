@@ -1,4 +1,8 @@
-export type GoogleAuthMode = "mock" | "real";
+/**
+ * "mock": demo account picker. "real": Google Identity Services in the page.
+ * "supabase": Supabase Auth redirects to Google and back.
+ */
+export type GoogleAuthMode = "mock" | "real" | "supabase";
 
 export type GoogleConfig = {
   mode: GoogleAuthMode;
@@ -19,8 +23,9 @@ export function readGoogleConfig(
     const value = env[key];
     return typeof value === "string" ? value.trim() : "";
   };
+  const mode = text("VITE_GOOGLE_AUTH_MODE");
   return {
-    mode: text("VITE_GOOGLE_AUTH_MODE") === "real" ? "real" : "mock",
+    mode: mode === "real" || mode === "supabase" ? mode : "mock",
     clientId: text("VITE_GOOGLE_CLIENT_ID") || GOOGLE_CLIENT_ID_PLACEHOLDER,
     hostedDomain: text("VITE_GOOGLE_HOSTED_DOMAIN"),
     scriptUrl:
@@ -31,7 +36,7 @@ export function readGoogleConfig(
 
 export function isGoogleConfigured(config: GoogleConfig) {
   return (
-    config.mode === "mock" ||
+    config.mode !== "real" ||
     (!!config.clientId && config.clientId !== GOOGLE_CLIENT_ID_PLACEHOLDER)
   );
 }

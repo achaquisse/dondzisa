@@ -7,6 +7,8 @@
  */
 html {
   font-size: 14px;
+  /* Secondary text; phone.css makes both a little larger. */
+  --small: 11px;
 }
 
 body {
@@ -586,6 +588,8 @@ textarea:focus {
 .auth-note-icon,
 .auth-google-arrow {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-weight: normal;
   line-height: 1;
   overflow: hidden;
@@ -717,7 +721,7 @@ textarea:focus {
   display: flex;
   gap: 7px;
   align-items: flex-start;
-  font-size: 11px;
+  font-size: var(--small);
   line-height: 1.5;
   color: #8a8184;
   text-wrap: pretty;
@@ -734,14 +738,14 @@ textarea:focus {
   align-items: center;
   gap: 5px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--small);
   color: #a39a9d;
 }
 .dev-credit {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #a39a9d;
 }
 .dev-credit a {
@@ -862,6 +866,8 @@ textarea:focus {
 }
 .topnav-icon {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 18px;
   line-height: 1;
   font-weight: normal;
@@ -1042,7 +1048,7 @@ textarea:focus {
 }
 .topnav-kbd {
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   padding: 4px 7px;
   border-radius: 999px;
@@ -1108,7 +1114,7 @@ textarea:focus {
   color: #fff;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   overflow: hidden;
   flex-shrink: 0;
@@ -1125,6 +1131,22 @@ textarea:focus {
   height: 39px;
   font-size: 12px;
 }
+/* The current centre's initials, next to the user's photo. */
+.topnav-user-centre {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: #1f1a1c;
+  color: #fff;
+  font-size: var(--small);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .topnav-user-text {
   display: flex;
   flex-direction: column;
@@ -1138,7 +1160,7 @@ textarea:focus {
   text-overflow: ellipsis;
 }
 .topnav-user-text > span:last-child {
-  font-size: 11px;
+  font-size: var(--small);
   color: #8a8083;
   white-space: nowrap;
   overflow: hidden;
@@ -1151,7 +1173,7 @@ textarea:focus {
   text-overflow: ellipsis;
 }
 .topnav-user-role {
-  font-size: 11px;
+  font-size: var(--small);
   color: #8a8083;
   white-space: nowrap;
   overflow: hidden;
@@ -1299,7 +1321,7 @@ textarea:focus {
   display: grid;
   place-items: center;
   font-weight: 600;
-  font-size: 11px;
+  font-size: var(--small);
   letter-spacing: 0.03em;
   flex-shrink: 0;
 }
@@ -1310,7 +1332,7 @@ textarea:focus {
   flex-direction: column;
 }
 .topnav-menu-switch {
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   color: #b50f35;
   padding: 4px 9px;
@@ -1396,7 +1418,7 @@ textarea:focus {
     white-space: nowrap;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .topnav-wrap {
     padding: 7px 14px 0;
   }
@@ -1405,19 +1427,8 @@ textarea:focus {
     gap: 5px;
     padding: 0 5px 0 4px;
   }
-  .topnav-brand-name {
-    display: none;
-  }
   .topnav-brand {
-    padding: 0 4px;
-  }
-  .topnav-modules {
-    width: 35px;
-    padding: 0;
-    justify-content: center;
-  }
-  .topnav-alert-dot {
-    left: 21px;
+    margin-right: auto;
   }
   .topnav-search {
     width: 35px;
@@ -1425,7 +1436,6 @@ textarea:focus {
     padding: 0;
     justify-content: center;
   }
-  .topnav-modules-label,
   .topnav-search-label,
   .topnav-kbd {
     position: absolute;
@@ -1441,13 +1451,6 @@ textarea:focus {
   }
   .topnav-user-button .topnav-chevron {
     display: none;
-  }
-  .topnav-menu-modules {
-    position: fixed;
-    top: 63px;
-    left: 14px;
-    right: 14px;
-    width: auto;
   }
   .topnav-menu-user,
   .topnav-menu-new {
@@ -1476,7 +1479,7 @@ textarea:focus {
 }
 .page-subtitle {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #7a7174;
   white-space: nowrap;
   overflow: hidden;
@@ -1493,6 +1496,8 @@ textarea:focus {
 }
 .module-icon-glyph {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-weight: normal;
   line-height: 1;
   white-space: nowrap;
@@ -1511,7 +1516,7 @@ textarea:focus {
   border: 1px solid rgba(255, 255, 255, 0.9);
   color: #1e6b43;
   font-weight: 500;
-  font-size: 11px;
+  font-size: var(--small);
 }
 /* The frosted backdrop is drawn by ::before, so the text is not on the
    backdrop-filter's GPU layer (which can leave it blurry). */
@@ -1656,7 +1661,7 @@ textarea:focus {
   letter-spacing: -0.01em;
 }
 .module-desc {
-  font-size: 11px;
+  font-size: var(--small);
   line-height: 1.35;
   color: #7a7174;
   text-wrap: pretty;
@@ -1664,6 +1669,8 @@ textarea:focus {
 .module-arrow {
   flex-shrink: 0;
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 18px;
   line-height: 1;
   color: #c9bfc2;
@@ -1745,7 +1752,7 @@ textarea:focus {
   border-radius: 999px;
   background: linear-gradient(135deg, #f0456a, #d9123f);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   display: grid;
   place-items: center;
@@ -1807,7 +1814,7 @@ textarea:focus {
     font-size: 12px;
   }
   .module-desc {
-    font-size: 11px;
+    font-size: var(--small);
   }
   .module-soon {
     top: 12px;
@@ -1865,6 +1872,8 @@ textarea:focus {
 .att-icon,
 .attr-icon-btn span {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-weight: normal;
   font-size: 18px;
   line-height: 1;
@@ -1987,7 +1996,7 @@ textarea:focus {
   font-weight: 600;
 }
 .att-stat-label {
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .att-card {
@@ -2016,7 +2025,7 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
   margin-top: 2px;
 }
@@ -2056,7 +2065,7 @@ textarea:focus {
   padding: 0;
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2071,7 +2080,7 @@ textarea:focus {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   flex-shrink: 0;
   overflow: hidden;
@@ -2097,7 +2106,7 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
   flex-wrap: wrap;
 }
@@ -2109,7 +2118,7 @@ textarea:focus {
   background: transparent;
   padding: 0;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   color: #b50f35;
   cursor: pointer;
@@ -2144,7 +2153,7 @@ textarea:focus {
   gap: 7px;
   padding: 11px 14px;
   flex-wrap: wrap;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .att-select {
@@ -2160,7 +2169,7 @@ textarea:focus {
   padding: 0 26px 0 11px;
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .att-select .att-icon {
   position: absolute;
@@ -2177,7 +2186,7 @@ textarea:focus {
   border-radius: 999px;
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
 }
 
@@ -2236,7 +2245,7 @@ textarea:focus {
   letter-spacing: -0.02em;
 }
 .attr-sub {
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .attr-icon-btn {
@@ -2276,7 +2285,7 @@ textarea:focus {
   letter-spacing: -0.02em;
 }
 .attr-kpi-label {
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .attr-kpi-note {
@@ -2329,7 +2338,7 @@ textarea:focus {
   flex-shrink: 0;
   background: #1f1a1c;
   color: #fff;
-  font-size: 11px;
+  font-size: var(--small);
   line-height: 1.45;
   padding: 7px 9px;
   border-radius: 9px;
@@ -2341,7 +2350,7 @@ textarea:focus {
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 9px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .attr-legend span {
@@ -2367,7 +2376,7 @@ textarea:focus {
   padding: 5px 0 4px;
   text-align: center;
   font-weight: 600;
-  font-size: 11px;
+  font-size: var(--small);
   line-height: 1.1;
 }
 .attr-strip em {
@@ -2382,13 +2391,13 @@ textarea:focus {
   border-radius: 12px;
   background: #f8f6f6;
   color: #6e6668;
-  font-size: 11px;
+  font-size: var(--small);
   text-align: center;
 }
 .attr-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .attr-table th {
   text-align: left;
@@ -2474,6 +2483,8 @@ textarea:focus {
 .course-card-icon,
 .course-card-arrow {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-weight: normal;
   line-height: 1;
   overflow: hidden;
@@ -2504,7 +2515,7 @@ textarea:focus {
   text-overflow: ellipsis;
 }
 .course-card-meta {
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .course-card-arrow {
@@ -2525,6 +2536,8 @@ textarea:focus {
 }
 .course-settings-link span {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 16px;
   width: 16px;
   overflow: hidden;
@@ -2534,11 +2547,13 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .catalog-tests span {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 14px;
   width: 14px;
   overflow: hidden;
@@ -2581,6 +2596,23 @@ textarea:focus {
   border-radius: 50%;
   background: #d9123f;
 }
+/* Why something failed, below the message that says what failed. */
+.error-cause {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 420px;
+  margin-top: 4px;
+  font-size: var(--small);
+  line-height: 1.4;
+}
+.error-detail {
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+.auth-error-text {
+  min-width: 0;
+}
 .status-error-icon {
   width: 49px;
   height: 49px;
@@ -2590,6 +2622,8 @@ textarea:focus {
   background: #fdecef;
   color: #b50f35;
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 25px;
   line-height: 1;
   overflow: hidden;
@@ -2634,6 +2668,8 @@ textarea:focus {
 .user-row-remove span,
 .user-row-chevron {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 18px;
   width: 18px;
   line-height: 1;
@@ -2683,6 +2719,8 @@ textarea:focus {
   background: #fdecef;
   color: #b50f35;
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 21px;
   line-height: 1;
   overflow: hidden;
@@ -2704,7 +2742,7 @@ textarea:focus {
   padding: 11px 12px;
   border-radius: 14px;
   background: #f8f6f6;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .confirm-facts div {
   display: flex;
@@ -2727,11 +2765,13 @@ textarea:focus {
   border-radius: 14px;
   background: #fff4e0;
   color: #6b3d00;
-  font-size: 11px;
+  font-size: var(--small);
   line-height: 1.45;
 }
 .confirm-warning > span {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-size: 16px;
   width: 16px;
   overflow: hidden;
@@ -2788,7 +2828,7 @@ textarea:focus {
   background: #fff;
   color: #1f1a1c;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   cursor: pointer;
   transition:
@@ -2802,6 +2842,8 @@ textarea:focus {
 }
 .range-icon {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-weight: normal;
   font-size: 16px;
   width: 16px;
@@ -2819,7 +2861,7 @@ textarea:focus {
   z-index: 41;
   top: calc(100% + 7px);
   right: 0;
-  width: 280px;
+  width: 330px;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -2844,7 +2886,7 @@ textarea:focus {
   background: #fff;
   color: #3d3538;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   cursor: pointer;
 }
@@ -2863,19 +2905,21 @@ textarea:focus {
   gap: 9px;
 }
 .range-custom label {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .range-custom input {
+  min-width: 0;
   height: 33px;
   padding: 0 9px;
   border: 1px solid #e3dcde;
   border-radius: 9px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   color: #1f1a1c;
   background: #fff;
 }
@@ -2890,7 +2934,7 @@ textarea:focus {
   padding: 0 12px;
   border-radius: 999px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   cursor: pointer;
 }
@@ -2969,7 +3013,7 @@ textarea:focus {
 .disc-toggle em {
   display: block;
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .disc-body {
@@ -2998,7 +3042,7 @@ textarea:focus {
   background: #fff;
   color: #3d3538;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   cursor: pointer;
 }
@@ -3025,7 +3069,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #4a4245;
 }
 .disc-reason input {
@@ -3048,7 +3092,7 @@ textarea:focus {
   padding: 9px 11px;
   border-radius: 11px;
   background: #f6faf7;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .disc-sum div {
   display: flex;
@@ -3064,7 +3108,7 @@ textarea:focus {
   font-size: 13px;
 }
 .disc-error {
-  font-size: 11px;
+  font-size: var(--small);
   color: #b50f35;
 }
 
@@ -3108,7 +3152,7 @@ textarea:focus {
 }
 .rep-disc-head p {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .rep-disc-head strong {
@@ -3121,7 +3165,7 @@ textarea:focus {
   grid-template-columns: minmax(123px, 1.2fr) 2fr minmax(96px, auto);
   align-items: center;
   gap: 11px;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .rep-disc-label span {
   display: block;
@@ -3130,7 +3174,7 @@ textarea:focus {
 .rep-disc-label em,
 .rep-disc-value em {
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .rep-disc-bar {
@@ -3181,7 +3225,7 @@ textarea:focus {
   background: #fdecef;
   color: #b50f35;
   font-weight: 600;
-  font-size: 11px;
+  font-size: var(--small);
 }
 
 .admin-user {
@@ -3259,7 +3303,7 @@ textarea:focus {
   border-radius: 87px;
   background: #f4f0f1;
   color: #3d3638;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -3274,7 +3318,7 @@ textarea:focus {
   background: #f7f4f5;
   color: #4a4245;
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .admin-id .admin-icon {
   font-size: 12px;
@@ -3292,6 +3336,22 @@ textarea:focus {
 .admin-manager > .admin-icon {
   color: #b50f35;
   font-size: 19px;
+}
+.admin-managers {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-manager-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 7px 7px 11px;
+  border-radius: 12px;
+  background: #fbf8f8;
 }
 
 .admin-btn {
@@ -3379,7 +3439,7 @@ textarea:focus {
   padding: 11px 12px;
   border-bottom: 1px solid #f4f0f1;
   color: #6e6668;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -3413,18 +3473,18 @@ textarea:focus {
 }
 .admin-row-details dt {
   color: #6e6668;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .admin-row-details dd {
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-size: var(--small);
   word-break: break-all;
 }
 
 .admin-tone {
   padding: 3px 8px;
   border-radius: 87px;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
 }
 .admin-tone-ok {
@@ -3491,13 +3551,13 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #3d3638;
   font-weight: 500;
 }
 .admin-field small {
   color: #6e6668;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 400;
 }
 .admin-field input:disabled {
@@ -3538,6 +3598,8 @@ textarea:focus {
 }
 .cw-icon {
   font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
   font-weight: normal;
   font-size: 17px;
   line-height: 1;
@@ -3552,7 +3614,7 @@ textarea:focus {
 }
 .cw-muted {
   color: #6e6668;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .cw-card {
   background: #fff;
@@ -3717,13 +3779,13 @@ textarea:focus {
   color: #d9123f;
 }
 .cw-tab-n {
-  font-size: 11px;
+  font-size: var(--small);
   color: #8a8083;
 }
 .cw-chip {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   padding: 3px 9px;
   border-radius: 999px;
@@ -3755,7 +3817,7 @@ textarea:focus {
 .cw-btn-sm {
   height: 30px;
   padding: 0 11px;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .cw-btn-primary {
   background: #d9123f;
@@ -3778,7 +3840,7 @@ textarea:focus {
   background: transparent;
   padding: 0;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 500;
   color: #b50f35;
   cursor: pointer;
@@ -3797,7 +3859,7 @@ textarea:focus {
   border-radius: 14px;
   background: #f7f5f5;
   color: #4a4245;
-  font-size: 11px;
+  font-size: var(--small);
   line-height: 1.5;
 }
 .cw-note .cw-icon {
@@ -3844,7 +3906,7 @@ textarea:focus {
   white-space: nowrap;
 }
 .cw-person small {
-  font-size: 11px;
+  font-size: var(--small);
   color: #8a8083;
 }
 .cw-person:hover strong {
@@ -3869,7 +3931,7 @@ textarea:focus {
   background: #fbfafa;
   border-bottom-color: #ece7e8;
   padding: 9px 18px;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   color: #6e6668;
   letter-spacing: 0.04em;
@@ -3898,7 +3960,7 @@ textarea:focus {
   font-size: 12px;
 }
 .cw-plan-text span {
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
   text-wrap: pretty;
 }
@@ -3945,7 +4007,7 @@ textarea:focus {
   width: 70px;
   flex-shrink: 0;
   padding-top: 9px;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   color: #6e6668;
   text-transform: uppercase;
@@ -3973,7 +4035,7 @@ textarea:focus {
 }
 .cw-pick em {
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--small);
   color: #8a8083;
 }
 .cw-pick small {
@@ -4075,7 +4137,7 @@ textarea:focus {
 }
 .cw-pauta th {
   background: #fbfafa;
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   color: #6e6668;
   vertical-align: bottom;
@@ -4104,7 +4166,7 @@ textarea:focus {
 }
 .cw-pauta td.cw-pauta-name small {
   color: #8a8083;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .cw-pauta tbody tr {
   cursor: pointer;
@@ -4129,7 +4191,7 @@ textarea:focus {
 }
 .cw-cert-state small {
   color: #8a8083;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .cw-deliveries {
   display: flex;
@@ -4165,7 +4227,7 @@ textarea:focus {
   font-size: 12px;
 }
 .cw-delivery-text span {
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .dlg-foot {
@@ -4205,7 +4267,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
   min-width: 88px;
 }
@@ -4308,7 +4370,7 @@ textarea:focus {
 }
 .cw-toggle-text small {
   color: #6e6668;
-  font-size: 11px;
+  font-size: var(--small);
 }
 .cw-toggle input {
   position: absolute;
@@ -4696,7 +4758,7 @@ textarea:focus {
   font-weight: 600;
 }
 .cs-sub {
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
   text-wrap: pretty;
 }
@@ -4713,7 +4775,7 @@ textarea:focus {
   gap: 10px;
 }
 .cs-label {
-  font-size: 11px;
+  font-size: var(--small);
   font-weight: 600;
   color: #4a4245;
 }
@@ -4721,7 +4783,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #4a4245;
   min-width: 0;
 }
@@ -4739,7 +4801,7 @@ textarea:focus {
   align-items: center;
 }
 .cs-tokens small {
-  font-size: 11px;
+  font-size: var(--small);
   color: #8a8083;
 }
 .cs-token {
@@ -4748,7 +4810,7 @@ textarea:focus {
   border-radius: 8px;
   padding: 3px 7px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--small);
   font-family: ui-monospace, Menlo, monospace;
   cursor: pointer;
 }
@@ -4899,7 +4961,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--small);
   color: #6e6668;
 }
 .cs-row {
@@ -4919,4 +4981,139 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   Invitation to install the app and notice of a new version
+   --------------------------------------------------------------------------- */
+.app-prompts {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  width: min(372px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  pointer-events: none;
+}
+.app-prompts > * {
+  pointer-events: auto;
+}
+/* Never over a dialog or an open menu. */
+body:has(.app-shell [style*="position: fixed"]) .app-prompts,
+body:has(.attr-layer, .admin-layer, .bottomnav-sheet) .app-prompts {
+  display: none;
+}
+.install-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 13px;
+  padding: 16px;
+  border: 1px solid #ece7e8;
+  border-radius: 21px;
+  background: #fff;
+  box-shadow: 0 28px 63px -23px rgba(31, 26, 28, 0.45);
+  font-size: 13px;
+  animation: fadeUp 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.install-text h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.install-text p,
+.install-text ol {
+  margin: 4px 0 0;
+  color: #6e6668;
+  text-wrap: pretty;
+}
+.install-text ol {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: decimal;
+}
+.install-icon,
+.update-icon {
+  font-family: "Material Symbols Rounded";
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: normal;
+  line-height: 1;
+}
+.install-icon {
+  font-size: 18px;
+  vertical-align: -4px;
+  color: #d9123f;
+}
+.install-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.install-later,
+.install-now,
+.update-notice button {
+  height: 37px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.install-later {
+  background: transparent;
+  color: #4a4245;
+}
+.install-later:hover {
+  background: #f4f0f1;
+}
+.install-now {
+  background: #d9123f;
+  color: #fff;
+}
+.install-now:hover {
+  background: #c40f38;
+}
+.update-notice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 9px 9px 16px;
+  border-radius: 18px;
+  background: #1f1a1c;
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.4);
+  animation: fadeUp 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.update-notice > span:nth-child(2) {
+  flex: 1;
+}
+.update-icon {
+  font-size: 20px;
+  color: #f5b971;
+}
+.update-notice button {
+  background: #fff;
+  color: #1f1a1c;
+}
+.install-later:focus-visible,
+.install-now:focus-visible,
+.update-notice button:focus-visible {
+  outline: 2px solid rgba(217, 18, 63, 0.5);
+  outline-offset: 2px;
+}
+
+/* Only for the phone layout (see phone.css). */
+.bottomnav {
+  display: none;
+}
+.m-presets {
+  display: contents;
 }

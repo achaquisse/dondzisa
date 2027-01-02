@@ -1,4 +1,15 @@
-import { DEFAULT_REPORT_RANGE, shiftMonth } from "../data/insights.ts";
+import { defaultReportRange, MAX_REPORT_MONTHS } from "../data/insights.ts";
+import {
+  expectedRecurring,
+  isMonth,
+  monthCount,
+  monthsOf,
+  periodLabel,
+  periodPresets,
+  shiftPeriod,
+} from "../data/periods.ts";
+import { currentMonth } from "../data/today.ts";
+import { shiftMonth } from "../data/today.ts";
 import { safeFileName } from "../data/reportExport.ts";
 import type { ExportDocument } from "../data/reportExport.ts";
 import type { Logic } from "../logic.ts";
@@ -42,10 +53,13 @@ export function reportTabs(this: Logic, S: Record<string, any>) {
  */
 export function reportsView(this: Logic, ctx: Record<string, any>) {
   const {
+    D,
     S,
     XC,
+    XL,
     XMN,
     XMS,
+    XR,
     amountOf,
     catAgg,
     dayLabel,
@@ -59,55 +73,50 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
     xk,
   } = ctx;
 
-  // Report date range (months, YYYY-MM); the default is the last six closed months.
-  const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-  const repFrom = MONTH_RE.test(S.repFrom || "")
-    ? S.repFrom
-    : DEFAULT_REPORT_RANGE.from;
-  const repTo = MONTH_RE.test(S.repTo || "")
-    ? S.repTo
-    : DEFAULT_REPORT_RANGE.to;
-  const lastMonth = DEFAULT_REPORT_RANGE.to;
-  const lastYear = lastMonth.slice(0, 4);
-  const rangePresets = [
-    ["Últimos 3 meses", shiftMonth(lastMonth, -2), lastMonth],
-    ["Últimos 6 meses", shiftMonth(lastMonth, -5), lastMonth],
-    ["Últimos 12 meses", shiftMonth(lastMonth, -11), lastMonth],
-    ["Este ano", lastYear + "-01", lastMonth],
+  // Report date range (months, YYYY-MM); without one, the last six months.
+  const defaults = defaultReportRange();
+  const asked =
+    isMonth(S.repFrom) && isMonth(S.repTo) && S.repFrom <= S.repTo
+      ? { from: S.repFrom, to: S.repTo }
+      : defaults;
+  const repFrom = asked.from,
+    repTo = asked.to;
+  // The default is not kept in the address, so it follows the calendar.
+  const showRange = ({ from, to }) =>
+    this.setState({
+      ...(from === defaults.from && to === defaults.to
+        ? { repFrom: "", repTo: "" }
+        : { repFrom: from, repTo: to }),
+      repRangeOpen: false,
+    });
+  // Also the years of the classes and expenses, whenever they were.
+  const rangePresets = periodPresets(
     [
-      "Ano anterior",
-      Number(lastYear) - 1 + "-01",
-      Number(lastYear) - 1 + "-12",
-    ],
-  ].map(([label, from, to]) => ({
-    label,
-    active: from === repFrom && to === repTo,
-    onClick: () =>
-      this.setState({ repFrom: from, repTo: to, repRangeOpen: false }),
+      ...[...D.turmas, ...(D.pastTurmas || [])].flatMap((t) => [t.sd, t.ed]),
+      ...live.map((e) => e.due),
+    ].map((day) => String(day || "").slice(0, 4)),
+  ).map((p) => ({
+    label: p.label,
+    active: p.from === repFrom && p.to === repTo,
+    onClick: () => showRange(p),
   }));
-  const monthYear = (m) => monthShort(m) + " " + m.slice(0, 4);
-  const repMonths =
-    (Number(repTo.slice(0, 4)) - Number(repFrom.slice(0, 4))) * 12 +
-    Number(repTo.slice(5, 7)) -
-    Number(repFrom.slice(5, 7)) +
-    1;
-  const repRangeLabel =
-    repFrom.slice(0, 4) === repTo.slice(0, 4)
-      ? (repFrom === repTo ? "" : monthShort(repFrom) + " – ") +
-        monthYear(repTo)
-      : monthYear(repFrom) + " – " + monthYear(repTo);
+  const repMonths = monthCount(asked);
+  const repRangeLabel = periodLabel(asked, XMS);
   // report: same period as the other reports (repFrom..repTo)
   const xRCat = S.xRCat || "all";
   const xym = (e) => String(e.due || "").slice(0, 7);
-  const repMonthList = [];
-  for (let m = repFrom; m <= repTo; m = shiftMonth(m, 1)) repMonthList.push(m);
+  const repMonthList = monthsOf(asked);
   const span = repMonthList.length;
-  const prevMonthList = repMonthList.map((m) => shiftMonth(m, -span));
+  const prevMonthList = monthsOf(shiftPeriod(asked, -1));
   const multiYear = repFrom.slice(0, 4) !== repTo.slice(0, 4);
   const ymName = (ym) =>
     XMN[+ym.slice(5, 7) - 1] + (multiYear ? " " + ym.slice(0, 4) : "");
   const rIn = (e) => xRCat === "all" || e.cat === xRCat;
-  const rL = live.filter((e) => repMonthList.includes(xym(e)) && rIn(e)),
+  // Months still to come also count the recurring expenses to expect.
+  const rL = [
+      ...live.filter((e) => repMonthList.includes(xym(e))),
+      ...expectedRecurring(repMonthList, XL, XR),
+    ].filter(rIn),
     prevL = live.filter((e) => prevMonthList.includes(xym(e)) && rIn(e));
   const mData = repMonthList.map((ym) => {
     const l = rL.filter((e) => xym(e) === ym);
@@ -189,7 +198,7 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
     .filter((e) => !e.recId)
     .sort((a, b) => b.amt - a.amt)
     .slice(0, 5)
-    .map(xRow);
+    .map((e) => xRow(e));
   /** The expenses report as an export document. */
   const expenseDocument = (): ExportDocument => {
     const periodName = repRangeLabel;
@@ -315,6 +324,15 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
         " " +
         RX.period_to.slice(0, 4)
     : "";
+  // The months after the current one only have forecasts.
+  const repNow = currentMonth(),
+    repAhead = String(RX.period_to || "") > repNow,
+    repOnlyAhead = String(RX.period_from || "") > repNow,
+    repExpectedResult =
+      amountOf(RX.income) +
+      amountOf(RX.expected_income) -
+      amountOf(RX.expenses) -
+      amountOf(RX.expected_expenses);
   const pct = (v) =>
     v === null || v === undefined ? "—" : String(v).replace(".", ",") + "%";
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
@@ -348,50 +366,89 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
     : RX.id === "financial"
       ? {
           k: [
-            [
-              "Receita total",
-              fmt(amountOf(RX.income)),
-              amountOf(RX.previous_income)
-                ? (amountOf(RX.income) >= amountOf(RX.previous_income)
-                    ? "+"
-                    : "") +
-                  Math.round(
-                    ((amountOf(RX.income) - amountOf(RX.previous_income)) /
-                      amountOf(RX.previous_income)) *
-                      100,
-                  ) +
-                  "% vs " +
-                  (repMonths === 1
-                    ? "o mês anterior"
-                    : "os " + repMonths + " meses anteriores")
-                : periodL,
-              "#1E6B43",
-            ],
-            [
-              "Despesas",
-              fmt(amountOf(RX.expenses)),
-              amountOf(RX.income)
-                ? Math.round(
-                    (amountOf(RX.expenses) / amountOf(RX.income)) * 100,
-                  ) + "% da receita"
-                : periodL,
-              "#6E6668",
-            ],
-            [
-              "Resultado",
-              fmt(amountOf(RX.result)),
-              amountOf(RX.income)
-                ? "Margem " +
-                  Math.round(
-                    (amountOf(RX.result) / amountOf(RX.income)) * 100,
-                  ) +
-                  "%"
-                : periodL,
-              amountOf(RX.result) >= 0 ? "#1E6B43" : "#B50F35",
-            ],
+            // What has happened, then what is expected in the months ahead.
+            ...(repOnlyAhead
+              ? []
+              : [
+                  [
+                    "Receita total",
+                    fmt(amountOf(RX.income)),
+                    // A period that has not ended is not compared.
+                    amountOf(RX.previous_income) && !repAhead
+                      ? (amountOf(RX.income) >= amountOf(RX.previous_income)
+                          ? "+"
+                          : "") +
+                        Math.round(
+                          ((amountOf(RX.income) -
+                            amountOf(RX.previous_income)) /
+                            amountOf(RX.previous_income)) *
+                            100,
+                        ) +
+                        "% vs " +
+                        (repMonths === 1
+                          ? "o mês anterior"
+                          : "os " + repMonths + " meses anteriores")
+                      : periodL,
+                    "#1E6B43",
+                  ],
+                  [
+                    "Despesas",
+                    fmt(amountOf(RX.expenses)),
+                    amountOf(RX.income)
+                      ? Math.round(
+                          (amountOf(RX.expenses) / amountOf(RX.income)) * 100,
+                        ) + "% da receita"
+                      : periodL,
+                    "#6E6668",
+                  ],
+                  [
+                    "Resultado",
+                    fmt(amountOf(RX.result)),
+                    amountOf(RX.income)
+                      ? "Margem " +
+                        Math.round(
+                          (amountOf(RX.result) / amountOf(RX.income)) * 100,
+                        ) +
+                        "%"
+                      : periodL,
+                    amountOf(RX.result) >= 0 ? "#1E6B43" : "#B50F35",
+                  ],
+                ]),
+            ...(repAhead
+              ? [
+                  [
+                    "Receita prevista",
+                    fmt(amountOf(RX.expected_income)),
+                    plural(
+                      RX.expected_income_count,
+                      "cobrança por pagar",
+                      "cobranças por pagar",
+                    ),
+                    "#6E6668",
+                  ],
+                  [
+                    "Despesas previstas",
+                    fmt(amountOf(RX.expected_expenses)),
+                    plural(
+                      RX.expected_expense_count,
+                      "despesa por pagar ou recorrente",
+                      "despesas por pagar e recorrentes",
+                    ),
+                    "#6E6668",
+                  ],
+                  [
+                    "Resultado previsto",
+                    fmt(repExpectedResult),
+                    repOnlyAhead
+                      ? "Se tudo for pago nas datas previstas"
+                      : "Com o que já foi recebido e pago",
+                    repExpectedResult >= 0 ? "#1E6B43" : "#B50F35",
+                  ],
+                ]
+              : []),
             [
               "Anulado / incobrável",
-              fmt(-amountOf(RX.written_off)),
+              fmt(-amountOf(RX.written_off) || 0),
               amountOf(RX.invoiced)
                 ? pct(
                     Math.round(
@@ -401,30 +458,42 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
                 : periodL,
               "#B50F35",
             ],
-            [
-              "Descontos concedidos",
-              fmt(-amountOf(RX.discounts)),
-              RX.discount_count
-                ? RX.discount_count +
-                  (RX.discount_count === 1 ? " cobrança" : " cobranças") +
-                  (RX.discount_free_count
-                    ? " · " + RX.discount_free_count + " isenta(s)"
-                    : "")
-                : "Nenhum desconto no período",
-              "#1E6B43",
-            ],
+            ...(repOnlyAhead
+              ? []
+              : [
+                  [
+                    "Descontos concedidos",
+                    fmt(-amountOf(RX.discounts) || 0),
+                    RX.discount_count
+                      ? RX.discount_count +
+                        (RX.discount_count === 1 ? " cobrança" : " cobranças") +
+                        (RX.discount_free_count
+                          ? " · " + RX.discount_free_count + " isenta(s)"
+                          : "")
+                      : "Nenhum desconto no período",
+                    "#1E6B43",
+                  ],
+                ]),
           ],
           ct: "Receitas vs despesas por mês",
           la: "Receitas",
           lb: "Despesas",
           bars: barsOf(
-            RX.monthly,
+            RX.monthly.map((r) =>
+              r.month > repNow
+                ? {
+                    ...r,
+                    income: r.expected_income,
+                    expenses: r.expected_expenses,
+                  }
+                : r,
+            ),
             (r) => amountOf(r.income),
             (r) => amountOf(r.expenses),
             (r) => Math.round(amountOf(r.income) / 1000) + "k",
-          ),
-          bt: "Receita por curso",
-          br: RX.by_course.map((c) => [
+          ).map((bar) => ({ ...bar, soft: bar.month > repNow })),
+          bt: repOnlyAhead ? "Receita prevista por curso" : "Receita por curso",
+          br: (repOnlyAhead ? RX.expected_by_course : RX.by_course).map((c) => [
             c.course_name,
             amountOf(c.amount),
             "#E8183F",
@@ -689,7 +758,10 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
         title: R.ct || "Evolução mensal",
         columns: ["Mês", R.la || "Série A", R.lb || "Série B"],
         rows: R.bars.map((bar) => [
-          monthLong(bar.month) + " " + String(bar.month).slice(0, 4),
+          monthLong(bar.month) +
+            " " +
+            String(bar.month).slice(0, 4) +
+            (bar.soft ? " (previsto)" : ""),
           value(bar.va),
           value(bar.vb),
         ]),
@@ -775,6 +847,7 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
     repLegA: R.la,
     repLegB: R.lb,
     repBars: R.bars,
+    repHasForecast: R.bars.some((bar) => bar.soft),
     repBreakTitle: R.bt,
     repBreak,
     repTableTitle: R.tt,
@@ -794,11 +867,10 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
     rangePresets,
     repDraftFrom: S.repDraft?.from ?? repFrom,
     repDraftTo: S.repDraft?.to ?? repTo,
-    repRangeMax: lastMonth,
     applyRepRange: () => {
       const from = S.repDraft?.from ?? repFrom;
       const to = S.repDraft?.to ?? repTo;
-      if (!MONTH_RE.test(from) || !MONTH_RE.test(to)) {
+      if (!isMonth(from) || !isMonth(to)) {
         this.say("Escolha o mês de início e o mês de fim");
         return;
       }
@@ -806,13 +878,13 @@ export function reportsView(this: Logic, ctx: Record<string, any>) {
         this.say("O mês de início deve ser anterior ao mês de fim");
         return;
       }
-      let months = 1;
-      for (let m = from; m < to && months <= 24; m = shiftMonth(m, 1)) months++;
-      if (months > 24) {
-        this.say("Escolha um intervalo de no máximo 24 meses");
+      if (monthCount({ from, to }) > MAX_REPORT_MONTHS) {
+        this.say(
+          "Escolha um intervalo de no máximo " + MAX_REPORT_MONTHS + " meses",
+        );
         return;
       }
-      this.setState({ repFrom: from, repTo: to, repRangeOpen: false });
+      showRange({ from, to });
     },
   };
 }

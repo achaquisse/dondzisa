@@ -1,6 +1,11 @@
-import { api, fetchListPage, saveMessagingCredentials } from "../data/api.ts";
+import {
+  api,
+  emailInvitation,
+  fetchListPage,
+  saveMessagingCredentials,
+} from "../data/api.ts";
 import type { ListPage, ListParams } from "../data/api.ts";
-import type { AdminCentre } from "../data/administration.ts";
+import type { AdminCentre, CentreManager } from "../data/administration.ts";
 import type {
   CredentialStatus,
   CredentialsStatus,
@@ -20,8 +25,8 @@ export type CentreInput = {
   phone: string;
   email: string;
   status: "active" | "archived";
-  manager_email?: string;
-  manager_name?: string;
+  /** The complete list of Gestores principais; left out, they do not change. */
+  managers?: { email: string; name: string }[];
 };
 
 export async function fetchAdminCentres(): Promise<AdminCentre[]> {
@@ -33,7 +38,7 @@ const OPTIONAL = ["address", "tax_id", "phone", "email"] as const;
 
 function centreBody(input: CentreInput, base: Record<string, unknown> = {}) {
   const {
-    manager: _manager,
+    managers: _managers,
     member_count: _count,
     ...kept
   } = base as Record<string, unknown>;
@@ -51,12 +56,7 @@ function centreBody(input: CentreInput, base: Record<string, unknown> = {}) {
     city: input.city.trim(),
     plan: input.plan,
     status: input.status,
-    ...(input.manager_email
-      ? {
-          manager_email: input.manager_email.trim().toLowerCase(),
-          manager_name: input.manager_name?.trim() ?? "",
-        }
-      : {}),
+    ...(input.managers ? { managers: input.managers } : {}),
   };
 }
 
@@ -84,13 +84,19 @@ export async function setCentreStatus(
   current: AdminCentre,
   status: "active" | "archived",
 ): Promise<AdminCentre> {
-  const { manager: _manager, member_count: _count, ...centre } = current;
+  const { managers: _managers, member_count: _count, ...centre } = current;
   const response = await api.put<AdminCentre>(
     `/admin/centres/${encodeURIComponent(current.id)}`,
     { ...centre, status },
   );
   return response.data;
 }
+
+/** Emails the pending invitation of a Gestor principal. */
+export const emailManager = (centre: string, manager: CentreManager) =>
+  emailInvitation(
+    `/admin/centres/${encodeURIComponent(centre)}/invitations/${encodeURIComponent(manager.invitation_id ?? "")}/email`,
+  );
 
 export const fetchAuditPage = (params: ListParams): Promise<ListPage> =>
   fetchListPage("/admin/audit-events", params);

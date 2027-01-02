@@ -20,6 +20,8 @@ import type {
   ReceiptDeliveryRequest,
   ReceiptDeliveryResult,
 } from "./receiptDelivery.ts";
+import type { InvitationDelivery } from "./invitationEmail.ts";
+import { logError } from "./errors.ts";
 import type { GoogleSignInResult } from "../auth/association.ts";
 import { readAccessToken, writeAccessToken } from "../auth/session.ts";
 
@@ -28,6 +30,7 @@ export type { ManagementData, ScanRequest, ScanResult, WriteOperation };
 export const PROBLEM_USER_NOT_ASSOCIATED = "/problems/user-not-associated";
 
 const SELF_PATH = "/users/self";
+const LAST_CENTRE_PATH = `${SELF_PATH}/last-centre`;
 
 const PAGE_LIMIT = 500;
 
@@ -52,6 +55,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Keeps the original error, which the browser console shows with the new one. */
+function withCause(error: ApiError, cause: unknown): ApiError {
+  error.cause = cause;
+  return error;
+}
+
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (axios.isAxiosError(error)) {
@@ -63,9 +72,19 @@ export function toApiError(error: unknown): ApiError {
         : typeof problem.title === "string"
           ? problem.title
           : error.message;
-    return new ApiError(message, error.response?.status ?? null, problem);
+    return withCause(
+      new ApiError(
+        message,
+        error.response?.status ?? null,
+        error.response ? problem : { code: error.code },
+      ),
+      error.cause ?? error,
+    );
   }
-  return new ApiError(error instanceof Error ? error.message : String(error));
+  return withCause(
+    new ApiError(error instanceof Error ? error.message : String(error)),
+    error,
+  );
 }
 
 let accessToken: string | null = readAccessToken();
@@ -101,8 +120,19 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+/** Images are asked for without knowing whether there is one. */
+const isMissingImage = (error: ApiError, path: string) =>
+  error.status === 404 && /\/(photo|image)$/.test(path);
+
 api.interceptors.response.use(undefined, (cause) => {
   const error = toApiError(cause);
+  // The path only: the query may have names being searched for.
+  const path = String(cause?.config?.url ?? "").split("?")[0];
+  if (!isMissingImage(error, path))
+    logError(
+      `${String(cause?.config?.method ?? "request").toUpperCase()} ${path}`,
+      error,
+    );
   if (error.status === 401 && cause?.config?.url !== SELF_PATH)
     unauthorizedListeners.forEach((listener) => listener());
   return Promise.reject(error);
@@ -115,6 +145,10 @@ api.interceptors.response.use(undefined, (cause) => {
  */
 export type SessionBridge = {
   signIn(credential: string): Promise<void>;
+  /** Leaves the page for the provider's sign-in, which returns to the app. */
+  startRedirect?(): Promise<void>;
+  /** Set when the page was opened by that return; rejects if it failed. */
+  redirectResult?: Promise<void>;
   signOut(): Promise<void> | void;
 };
 
@@ -133,19 +167,62 @@ type SelfResponse = {
   /** A platform administrator (may reach /administrator, even without centres). */
   admin?: boolean;
   centres: { id: string; name: string; city?: string; role: string }[];
+  /** The centre the user was last in, while they still have a role there. */
+  last_centre?: string;
   /** A platform administrator's current access to a centre. */
   access?: { centre_id: string; centre_name: string; expires_at: string };
 };
 
-export async function signInWithGoogle(
+/** The last centre the server knows of, to save it only when it changes. */
+let savedLastCentre: string | null = null;
+
+/**
+ * Saves the centre the user is in, for their next sign-in on any device. A
+ * failure is only logged: this browser remembers the centre too.
+ */
+export async function saveLastCentre(centre: string): Promise<void> {
+  if (centre === savedLastCentre) return;
+  savedLastCentre = centre;
+  try {
+    await api.put(LAST_CENTRE_PATH, { centre_id: centre });
+  } catch {}
+}
+
+export async function startGoogleRedirect(): Promise<void> {
+  if (!sessionBridge?.startRedirect)
+    throw new ApiError("Redirect sign-in needs the Supabase backend");
+  await sessionBridge.startRedirect();
+}
+
+/** Completes a redirect sign-in, once; null when there is none to complete. */
+export function resumeGoogleRedirect(): Promise<GoogleSignInResult> | null {
+  const result = sessionBridge?.redirectResult;
+  if (!sessionBridge || !result) return null;
+  sessionBridge.redirectResult = undefined;
+  return openSession(SESSION_MARKER, result);
+}
+
+export function signInWithGoogle(
   credential: string,
 ): Promise<GoogleSignInResult> {
+  return openSession(credential, sessionBridge?.signIn(credential));
+}
+
+async function openSession(
+  credential: string,
+  providerSignIn: Promise<void> | undefined,
+): Promise<GoogleSignInResult> {
   try {
-    if (sessionBridge)
-      await sessionBridge.signIn(credential).catch((cause) => {
-        throw new ApiError(
-          cause instanceof Error ? cause.message : String(cause),
-          401,
+    if (providerSignIn)
+      await providerSignIn.catch((cause) => {
+        const { code, details } = cause ?? {};
+        throw withCause(
+          new ApiError(
+            cause instanceof Error ? cause.message : String(cause),
+            401,
+            { code: details?.code ?? code, error: details?.error },
+          ),
+          cause,
         );
       });
     const response = await api.get<SelfResponse>(SELF_PATH, {
@@ -159,10 +236,12 @@ export async function signInWithGoogle(
     )
       throw new ApiError("Unexpected response: invalid user payload");
     setAccessToken(sessionBridge ? SESSION_MARKER : credential);
+    savedLastCentre = body.last_centre ?? null;
     return {
       status: "ok",
       user: { id: body.id, name: body.name, email: body.email },
       admin: body.admin === true,
+      lastCentre: savedLastCentre,
       centres: body.centres.map((centre) => ({
         slug: centre.id,
         name: centre.name,
@@ -189,6 +268,7 @@ export async function signInWithGoogle(
 
 export function signOut() {
   setAccessToken(null);
+  savedLastCentre = null;
   void sessionBridge?.signOut();
 }
 
@@ -247,6 +327,19 @@ export async function sendReceipt(
   request: ReceiptDeliveryRequest,
 ): Promise<ReceiptDeliveryResult> {
   const response = await api.post<ReceiptDeliveryResult>(path, request, {
+    timeout: 60_000,
+  });
+  const body = response.data;
+  if (!body || typeof body !== "object" || body.status !== "sent")
+    throw new ApiError(`Unexpected response: invalid delivery for ${path}`);
+  return body;
+}
+
+/** Sends an invitation by email (see invitationEmail.ts for the paths). */
+export async function emailInvitation(
+  path: string,
+): Promise<InvitationDelivery> {
+  const response = await api.post<InvitationDelivery>(path, undefined, {
     timeout: 60_000,
   });
   const body = response.data;

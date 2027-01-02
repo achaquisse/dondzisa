@@ -59,6 +59,8 @@ Feature: Student directory
       | Presenças   |
       | Avaliações  |
       | Documentos  |
+    And I should see the text "Aprovado · 12,9"
+    And I should not see the text "Não foi possível carregar todos os dados do perfil."
     And the URL should contain "/students/s2"
 
   @TC-STU-007
@@ -67,3 +69,11 @@ Feature: Student directory
     And I close the student profile
     Then I should be on the URL "/students"
     And I should not see the text "Perfil do estudante"
+
+  @TC-STU-008
+  Scenario: The grades tab tells current classes from finished ones
+    When I open the student "Abel Nhantumbo"
+    And I click the button "Avaliações"
+    Then I should see the text "Activa · 2026-06-22 – 2026-10-30"
+    And I should see the text "Concluída · 2026-02-09 – 2026-06-05"
+    And I should not see the text "Activa · 2026-02-09 – 2026-06-05"

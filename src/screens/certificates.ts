@@ -19,7 +19,7 @@ import type {
 } from "../data/receiptDelivery.ts";
 import { todayInMaputo } from "../data/attendanceSessions.ts";
 import type { GradeResult } from "../data/assessment.ts";
-import { errorDetail } from "../data/errors.ts";
+import { errorDetail, logError } from "../data/errors.ts";
 import type { Logic } from "../logic.ts";
 
 const sentLabel = (iso: string) => {
@@ -123,7 +123,8 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
       const { blob, name } = await file();
       saveBlob(blob, name);
       this.say("Certificado Nº " + cert.no + " descarregado em PDF");
-    } catch {
+    } catch (error) {
+      logError("Creating a certificate", error);
       this.say("Não foi possível gerar o certificado. Tente novamente.");
     }
   };
@@ -149,7 +150,8 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
         this.say(
           "PDF descarregado · anexe-o na conversa do WhatsApp que foi aberta",
         );
-    } catch {
+    } catch (error) {
+      logError("Sharing a certificate", error);
       this.say("Não foi possível partilhar o certificado. Tente novamente.");
     }
   };
@@ -190,10 +192,12 @@ export function certificateView(this: Logic, ctx: Record<string, any>) {
             }),
           );
         } catch (error) {
+          logError("Sending a certificate", error);
           failure = errorDetail(error);
         }
       }
     } catch (error) {
+      logError("Sending a certificate", error);
       failure = errorDetail(error);
     }
     this.setState((st) => {

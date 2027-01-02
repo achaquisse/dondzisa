@@ -7,8 +7,10 @@ import { CameraCapture } from "./CameraCapture.tsx";
 import { ClassOptionCard } from "./ClassOptionCard.tsx";
 import { ContactIcon } from "./ContactIcon.tsx";
 import { LIMITS } from "../data/inputRules.ts";
+import { currentYear, todayIso } from "../data/today.ts";
 import { ReceiptDeliveryNote, WizardPaymentBar } from "./ReceiptActions.tsx";
 import { StudentAssessment } from "./StudentAssessment.tsx";
+import { tabRow } from "./tabRow.ts";
 /**
  * Placeholder rows shown while the student's data loads for the first time,
  * sized like the real rows so nothing moves when the data arrives.
@@ -75,6 +77,7 @@ export function StudentOverlays({ v }) {
             )}
           />
           <div
+            className="side-sheet"
             style={css(
               "position:fixed;top:11px;right:11px;bottom:11px;width:min(700px,calc(100vw - 21px));z-index:71;background:#F4F2F2;border-radius:26px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45);overflow-y:auto;animation:sheetIn .38s cubic-bezier(.2,.8,.2,1) backwards",
             )}
@@ -274,6 +277,8 @@ export function StudentOverlays({ v }) {
                 />
               </div>
               <div
+                ref={tabRow}
+                className="m-scroll"
                 style={css(
                   "display:flex;gap:4px;border-bottom:1px solid #ECE7E8;overflow-x:auto",
                 )}
@@ -284,6 +289,7 @@ export function StudentOverlays({ v }) {
                       key={$index}
                       className="om-6eb836d8b0 om-121e9873ad"
                       onClick={t.onClick}
+                      aria-pressed={t.on}
                       title={t.title}
                       style={css(
                         "border:0;background:transparent;padding:11px 12px;cursor:pointer;color:" +
@@ -744,8 +750,10 @@ export function StudentOverlays({ v }) {
                       {translateUi("info")}
                     </span>
                     {translateUi(
-                      "A taxa de inscrição ({fee}) é anual e cobre todos os cursos do estudante em 2026.",
-                    ).replace("{fee}", display(v.newEnrolmentFee))}
+                      "A taxa de inscrição ({fee}) é anual e cobre todos os cursos do estudante em {year}.",
+                    )
+                      .replace("{fee}", display(v.newEnrolmentFee))
+                      .replace("{year}", currentYear())}
                   </div>
                   {v.pMulti?.canSelect ? (
                     <div
@@ -816,8 +824,9 @@ export function StudentOverlays({ v }) {
                       "background:#fff;border:1px solid rgba(31,26,28,.04);border-radius:21px;box-shadow:0 1px 2px rgba(31,26,28,.04),0 11px 28px -12px rgba(31,26,28,.14);overflow-x:auto",
                     )}
                   >
-                    <div style={css("min-width:595px")}>
+                    <div className="m-table" style={css("min-width:595px")}>
                       <div
+                        className="m-head-plain"
                         style={css(
                           "display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr 1fr 149px;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid #ECE7E8;background:#FBFAFA",
                         )}
@@ -844,6 +853,7 @@ export function StudentOverlays({ v }) {
                         return (
                           <div
                             key={$index}
+                            className="m-row m-row-fee"
                             style={css(
                               "display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr 1fr 149px;gap:11px;align-items:center;padding:11px 18px;border-bottom:1px solid #F4F0F1",
                             )}
@@ -906,7 +916,7 @@ export function StudentOverlays({ v }) {
                                 </div>
                               ) : null}
                             </div>
-                            <div>
+                            <div data-m-label={translateUi("Vencimento")}>
                               <div>{display(c.due)}</div>
                               {c.fineFromL ? (
                                 <div
@@ -1017,15 +1027,20 @@ export function StudentOverlays({ v }) {
                                     </span>
                                     {translateUi("Recibo")}
                                   </button>
-                                  <button
-                                    className="om-b7add82c7b om-121e9873ad"
-                                    onClick={c.onCancelPay}
-                                    style={css(
-                                      "border:0;background:transparent;color:#B50F35;cursor:pointer;font-size:11px;font-weight:500;height:30px;padding:0 9px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;transition:all .18s ease",
-                                    )}
-                                  >
-                                    {translateUi("Anular")}
-                                  </button>
+                                  <ActionMenu
+                                    items={[
+                                      {
+                                        id: "cancel-pay-" + c.k,
+                                        label: "Anular pagamento",
+                                        icon: "block",
+                                        danger: true,
+                                        onClick: c.onCancelPay,
+                                      },
+                                    ]}
+                                    label="Mais acções"
+                                    compact
+                                    testId={"payment-menu-" + c.k}
+                                  />
                                 </>
                               ) : null}
                             </div>
@@ -1460,6 +1475,7 @@ export function StudentOverlays({ v }) {
             role="dialog"
             aria-modal="true"
             aria-label={translateUi("Matrícula")}
+            className="side-sheet"
             style={css(
               "position:fixed;top:11px;right:11px;bottom:11px;width:min(700px,calc(100vw - 21px));z-index:75;display:flex;flex-direction:column;background:#fff;border-radius:26px;box-shadow:0 35px 79px -26px rgba(31,26,28,.45);overflow:hidden;animation:sheetIn .38s cubic-bezier(.2,.8,.2,1) backwards",
             )}
@@ -1501,6 +1517,7 @@ export function StudentOverlays({ v }) {
                 </button>
               </div>
               <div
+                className="wizard-options"
                 style={css(
                   "display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:0 21px 12px;flex-shrink:0",
                 )}
@@ -1595,6 +1612,7 @@ export function StudentOverlays({ v }) {
                 )}
               </div>
               <div
+                className="wizard-steps"
                 style={css(
                   "display:flex;align-items:center;padding:0 21px 16px;flex-shrink:0",
                 )}
@@ -1862,7 +1880,7 @@ export function StudentOverlays({ v }) {
                             {translateUi("Documento de identificação")}
                             <span
                               style={css(
-                                "font-size:10px;font-weight:600;padding:3px 7px;border-radius:999px;" +
+                                "font-size:10px;font-weight:600;padding:3px 7px;border-radius:999px;white-space:nowrap;" +
                                   (v.docStatusOk
                                     ? "background:#E6F4EC;color:#1E6B43"
                                     : "background:#F4F0F1;color:#6E6668"),
@@ -2598,7 +2616,7 @@ export function StudentOverlays({ v }) {
                             type="date"
                             value={v.fp.birth.value}
                             onChange={v.fp.birth.onChange}
-                            max="2026-10-01"
+                            max={todayIso()}
                             style={css(
                               "height:40px;border:1px solid " +
                                 (v.fp.birth.bd ?? "") +
@@ -3334,6 +3352,7 @@ export function StudentOverlays({ v }) {
                   {display(v.wzBackLabel)}
                 </button>
                 <span
+                  className="wizard-count"
                   style={css(
                     "flex:1;text-align:center;font-size:11px;color:#8A8083",
                   )}

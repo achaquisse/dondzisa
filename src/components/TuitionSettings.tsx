@@ -231,31 +231,6 @@ export function TuitionSettings({ ts }: { ts: Record<string, any> }) {
           />
         </div>
       ) : null}
-      <div
-        style={css(
-          "font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#8A8083;padding-top:12px",
-        )}
-      >
-        {t("Lembretes")}
-      </div>
-      {/* Payment reminders: not available yet, so always off. */}
-      <Row
-        icon="sms"
-        tone="background:#EEF0F4;color:#4A5160"
-        title={t("Lembretes aos encarregados em atraso")}
-        sub={t(
-          "Brevemente · enviar lembretes de pagamento aos encarregados dos estudantes com mensalidades em atraso.",
-        )}
-      >
-        <Switch
-          on={false}
-          label={t("Lembretes aos encarregados em atraso")}
-          disabled
-          onClick={() => {}}
-          testId="payment-reminders-toggle"
-          title={t("Ainda não disponível")}
-        />
-      </Row>
     </div>
   );
 }

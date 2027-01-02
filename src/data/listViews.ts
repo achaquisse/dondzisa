@@ -1,8 +1,14 @@
 import { comparePt } from "./intl.ts";
+import { todayIso } from "./today.ts";
 import { appliedDiscount } from "./discounts.ts";
 import type { StoredDiscount } from "./discounts.ts";
 import { CURRENCY } from "./resources.ts";
-import { enrolmentFeeCharges, isEnrolmentFeeKey } from "./enrolmentYears.ts";
+import {
+  BASE_ENROLMENT_YEAR,
+  enrolmentFeeCharges,
+  isEnrolmentFeeKey,
+  studentEnrolmentYears,
+} from "./enrolmentYears.ts";
 import {
   fineFor,
   fineFrom,
@@ -13,8 +19,6 @@ import {
 } from "./tuition.ts";
 import type { ManagementData, WireData, WireItem } from "./resources.ts";
 import { STATUS_RANK, gradeResult, planOf, readScores } from "./assessment.ts";
-
-export const REFERENCE_DATE = "2026-10-01";
 
 export function hashCode(value: string) {
   let hash = 0;
@@ -127,8 +131,17 @@ export function studentListStatus(
 export const classInPeriod = (cls: any, from: string, to: string) =>
   !!cls && (!from || (cls.ed || cls.sd) >= from) && (!to || cls.sd <= to);
 
-export const enrollmentYear = (student: any) =>
-  +String(student.code).slice(3) >= 1300 ? "2026" : "2025";
+/**
+ * The years a student is enrolled for, oldest first. Students recorded before
+ * enrolments were annual carry none: their code tells the year they joined.
+ */
+export const enrolledYears = (student: any): string[] =>
+  Array.isArray(student.years)
+    ? studentEnrolmentYears(student).map(String)
+    : [+String(student.code).slice(3) >= 1300 ? "2026" : "2025"];
+
+/** The year a student joined the centre; "" without any enrolment. */
+export const enrollmentYear = (student: any) => enrolledYears(student)[0] ?? "";
 
 export const MONTH_INDEX: Record<string, number> = {
   Jan: 1,
@@ -145,11 +158,13 @@ export const MONTH_INDEX: Record<string, number> = {
   Dez: 12,
 };
 
-export const REFERENCE_TIME = "16:38";
-
 export const MONTH_NAMES = Object.keys(MONTH_INDEX);
 
-export function isoFromLabel(label: unknown, year = 2026): string | null {
+/** ISO date of "05 Out 2026"; labels without a year belong to the base year. */
+export function isoFromLabel(
+  label: unknown,
+  year: number = BASE_ENROLMENT_YEAR,
+): string | null {
   const match = /^(\d{1,2}) ([A-Z][a-z]{2})(?: (\d{4}))?$/.exec(
     String(label ?? "").trim(),
   );
@@ -170,6 +185,18 @@ export type ChargeReceipt = {
   waAt?: string;
 };
 
+// The demonstration's older payments have no receipt of their own, so it makes
+// them up (see mockServer.ts). Never done with the data of a real centre.
+let demoReceipts = false;
+
+export const inventDemoReceipts = () => {
+  demoReceipts = true;
+};
+
+/**
+ * The receipt of a paid charge. A payment recorded without one is counted in
+ * the month it was due, with no number, reference or author.
+ */
 export function chargeReceipt(
   chargeKey: string,
   dueLabel: string,
@@ -177,9 +204,19 @@ export function chargeReceipt(
 ): ChargeReceipt {
   const stored = ops.payInfo?.[chargeKey];
   if (stored) return stored;
+  if (!demoReceipts)
+    return {
+      ref: "—",
+      date: /\d{4}$/.test(dueLabel)
+        ? dueLabel
+        : dueLabel + " " + BASE_ENROLMENT_YEAR,
+      no: "—",
+      by: "—",
+    };
   const hash = hashCode(chargeKey);
   const month = MONTH_INDEX[dueLabel.slice(3, 6)] ?? 1;
   const day = String(1 + (hash % 5)).padStart(2, "0");
+  const year = /\d{4}$/.exec(dueLabel)?.[0] ?? BASE_ENROLMENT_YEAR;
   return {
     ref:
       hash % 3 === 1
@@ -189,8 +226,8 @@ export function chargeReceipt(
             .toString(36)
             .toUpperCase()
             .padStart(6, "X"),
-    date: day + " " + MONTH_NAMES[month - 1] + " 2026",
-    no: "2026/" + (1000 + (hash % 900)),
+    date: day + " " + MONTH_NAMES[month - 1] + " " + year,
+    no: year + "/" + (1000 + (hash % 900)),
     by: hash % 3 ? "Yolanda Mabunda" : "Argélio Pascoal",
   };
 }
@@ -245,7 +282,7 @@ export function studentCharges(
   records: { turmas: any[]; courses: any[]; pastTurmas?: any[] },
   ops: Operations,
   enrolmentFee = 0,
-  today: string = REFERENCE_DATE,
+  today: string = todayIso(),
 ): Charge[] {
   const rules = tuitionRules(ops.cs);
   const live = new Map(records.turmas.map((cls) => [cls.id, cls]));
@@ -385,8 +422,9 @@ export function studentCharges(
 
 export function classStatus(cls: any, ops: Operations) {
   if (ops.cancelledT?.[cls.id]) return "cancel";
-  if (cls.ed < REFERENCE_DATE) return "done";
-  if (cls.sd > REFERENCE_DATE) return "soon";
+  const today = todayIso();
+  if (cls.ed < today) return "done";
+  if (cls.sd > today) return "soon";
   return "active";
 }
 
@@ -414,7 +452,7 @@ export const attendanceMark = (
   classId: string,
   studentId: string,
   ops: Operations,
-  date: string = REFERENCE_DATE,
+  date: string = todayIso(),
 ): AttendanceStatus | null =>
   ops.att?.[attendanceKey(date, classId, studentId)] ?? null;
 
@@ -444,6 +482,30 @@ export function attendanceEntries(
   }
   return entries.sort((a, b) => a.date.localeCompare(b.date));
 }
+
+/** A student's marks across classes, newest first, from the stored records. */
+export const attendanceHistory = (
+  marks: readonly { id: string; status?: unknown }[],
+  studentId: string,
+) =>
+  marks
+    .flatMap(({ id, status }) => {
+      const parsed = parseAttendanceKey(id);
+      return parsed?.studentId === studentId
+        ? [
+            {
+              class_id: parsed.classId,
+              student_id: studentId,
+              date: parsed.date,
+              status: String(status),
+            },
+          ]
+        : [];
+    })
+    .sort(
+      (a, b) =>
+        b.date.localeCompare(a.date) || a.class_id.localeCompare(b.class_id),
+    );
 
 export type AttendanceSummary = Record<AttendanceStatus, number> & {
   total: number;
@@ -497,7 +559,7 @@ export function gradeSummary(
 }
 
 export const expenseStatus = (expense: any) =>
-  expense.status === "due" && expense.due < REFERENCE_DATE
+  expense.status === "due" && expense.due < todayIso()
     ? "overdue"
     : expense.status;
 
@@ -606,7 +668,7 @@ const studentsView: ListView = {
         values,
       ),
     enrollment_year: ({ value }, values) =>
-      oneOf(enrollmentYear(value), values),
+      enrolledYears(value).some((year) => values.includes(year)),
     // "from,to" (ISO dates, either may be empty): any of the student's classes
     // runs during the period.
     class_period: ({ value }, [from = "", to = ""], context) =>
@@ -859,7 +921,7 @@ export function classStudents(context: ViewContext, classId: string) {
   // A finished class (archived, or past its end) lists its whole record.
   const finished =
     !(context.data.records.turmas as any[]).includes(cls) ||
-    (cls?.ed ?? "") < REFERENCE_DATE;
+    (cls?.ed ?? "") < todayIso();
   return classRoster(
     classId,
     context.data.records.students as any[],
@@ -882,7 +944,7 @@ export function classStudents(context: ViewContext, classId: string) {
           classId,
           student.id,
           context.ops,
-          context.query.filters.date?.[0] || REFERENCE_DATE,
+          context.query.filters.date?.[0] || todayIso(),
         ),
         attendance_rate: attendanceRate(student.id, context.ops, classId),
         average_score: grade.average === null ? null : round(grade.average),

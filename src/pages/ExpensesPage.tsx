@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "../style.ts";
 import { display } from "../components/render.ts";
 import { LIMITS } from "../data/inputRules.ts";
+import { tabRow } from "../components/tabRow.ts";
 export function ExpensesPage({ v }) {
   const { t: translateUi } = useTranslation();
   return v.isExpenses ? (
@@ -12,9 +13,12 @@ export function ExpensesPage({ v }) {
       )}
     >
       <div
+        className="m-bar"
         style={css("display:flex;align-items:center;gap:9px;flex-wrap:wrap")}
       >
         <div
+          ref={tabRow}
+          className="m-seg"
           style={css(
             "display:inline-flex;gap:4px;padding:4px;background:#ECE7E8;border-radius:999px;flex-wrap:wrap",
           )}
@@ -24,6 +28,7 @@ export function ExpensesPage({ v }) {
               <button
                 key={$index}
                 onClick={t.onClick}
+                aria-pressed={t.on}
                 style={css(
                   "border:0;background:" +
                     (t.bg ?? "") +
@@ -48,7 +53,7 @@ export function ExpensesPage({ v }) {
         </div>
         <div style={css("flex:1")} />
         <button
-          className="om-061bcd8bad om-121e9873ad"
+          className="om-061bcd8bad om-121e9873ad m-action"
           onClick={v.openExp}
           style={css(
             "background:#1F1A1C;color:#fff;border:0;border-radius:999px;font-weight:500;height:39px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 7px 16px -9px rgba(31,26,28,.6);transition:all .2s cubic-bezier(.2,.8,.2,1)",
@@ -69,14 +74,47 @@ export function ExpensesPage({ v }) {
               "display:flex;align-items:center;gap:7px;flex-wrap:wrap",
             )}
           >
+            <div
+              ref={tabRow}
+              className="m-presets"
+              role="group"
+              aria-label={translateUi("Período")}
+            >
+              {(v.xPresets || []).map((p) => (
+                <button
+                  key={p.label}
+                  className="om-0882f375f4 om-121e9873ad"
+                  onClick={p.onClick}
+                  aria-pressed={p.on}
+                  style={css(
+                    "border:1px solid " +
+                      p.bd +
+                      ";background:" +
+                      p.bg +
+                      ";color:" +
+                      p.fg +
+                      ";border-radius:999px;height:35px;padding:0 12px;cursor:pointer;font-weight:500;font-size:11px;transition:all .18s ease",
+                  )}
+                >
+                  {display(p.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div
+            style={css(
+              "display:flex;align-items:center;gap:7px;flex-wrap:wrap",
+            )}
+          >
             <button
               className="om-5aa0d55904"
               onClick={v.xPrevM}
-              title={translateUi("Mês anterior")}
+              title={translateUi("Ir para {{period}}", { period: v.xPrevL })}
+              aria-label={translateUi("Ir para {{period}}", {
+                period: v.xPrevL,
+              })}
               style={css(
-                "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#1F1A1C;flex-shrink:0;transition:all .15s ease;opacity:" +
-                  (v.xPrevOp ?? "") +
-                  ";background:#fff",
+                "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#1F1A1C;flex-shrink:0;transition:all .15s ease;background:#fff",
               )}
             >
               <span
@@ -97,11 +135,14 @@ export function ExpensesPage({ v }) {
             <button
               className="om-5aa0d55904"
               onClick={v.xNextM}
-              title={translateUi("Mês seguinte")}
+              title={translateUi("Ir para {{period}}", {
+                period: v.xNextPeriodL,
+              })}
+              aria-label={translateUi("Ir para {{period}}", {
+                period: v.xNextPeriodL,
+              })}
               style={css(
-                "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#1F1A1C;flex-shrink:0;transition:all .15s ease;opacity:" +
-                  (v.xNextOp ?? "") +
-                  ";background:#fff",
+                "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#1F1A1C;flex-shrink:0;transition:all .15s ease;background:#fff",
               )}
             >
               <span
@@ -118,10 +159,19 @@ export function ExpensesPage({ v }) {
                   "font-size:11px;font-weight:500;padding:4px 9px;border-radius:999px;background:#FDECEF;color:#B50F35",
                 )}
               >
-                {translateUi("Mês corrente · hoje 1 Out")}
+                {display(v.xNowL)}
               </span>
             ) : null}
-            {v.xIsPast ? (
+            {v.xForecastL ? (
+              <span
+                style={css(
+                  "font-size:11px;font-weight:500;padding:4px 9px;border-radius:999px;background:#EEF0F4;color:#4A5160",
+                )}
+              >
+                {display(v.xForecastL)}
+              </span>
+            ) : null}
+            {!v.xIsNow ? (
               <button
                 className="om-17278d0c8b"
                 onClick={v.xToday}
@@ -129,11 +179,12 @@ export function ExpensesPage({ v }) {
                   "border:0;background:transparent;color:#B50F35;font-weight:500;cursor:pointer;font-size:11px;padding:5px 9px;border-radius:999px",
                 )}
               >
-                {translateUi("Voltar a Outubro")}
+                {translateUi("Voltar ao mês corrente")}
               </button>
             ) : null}
           </div>
           <div
+            className="m-kpis"
             style={css(
               "display:grid;grid-template-columns:repeat(auto-fit,minmax(184px,1fr));gap:12px",
             )}
@@ -276,7 +327,7 @@ export function ExpensesPage({ v }) {
                   <React.Fragment key={$index}>
                     <div
                       style={css(
-                        "display:flex;align-items:center;justify-content:space-between;padding:9px 18px;background:#FBFAFA;border-bottom:1px solid #F1ECED;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase",
+                        "display:flex;align-items:center;justify-content:space-between;gap:11px;padding:9px 18px;background:#FBFAFA;border-bottom:1px solid #F1ECED;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase",
                       )}
                     >
                       <span style={css("color:" + (v67.g.fg ?? "") + "")}>
@@ -373,6 +424,7 @@ export function ExpensesPage({ v }) {
                             </div>
                           </div>
                           <div
+                            className="m-end"
                             style={css(
                               "display:flex;align-items:center;gap:2px",
                             )}
@@ -462,12 +514,9 @@ export function ExpensesPage({ v }) {
                   {translateUi("event_upcoming")}
                 </span>
                 <div style={css("flex:1;min-width:0")}>
-                  <div style={css("font-weight:500")}>
-                    {translateUi("Novembro · previsão") + " "}
-                    {display(v.xNovL)}
-                  </div>
+                  <div style={css("font-weight:500")}>{display(v.xNextL)}</div>
                   <div style={css("font-size:11px;color:#6E6668")}>
-                    {display(v.xNovN)}
+                    {display(v.xNextN)}
                   </div>
                 </div>
                 <span
@@ -606,7 +655,11 @@ export function ExpensesPage({ v }) {
                       "padding:21px;text-align:center;color:#6E6668;font-size:12px",
                     )}
                   >
-                    {translateUi("Sem despesas neste mês.")}
+                    {translateUi(
+                      v.xOneMonth
+                        ? "Sem despesas neste mês."
+                        : "Sem despesas neste período.",
+                    )}
                   </div>
                 ) : null}
                 {v.xMoreCats ? (
@@ -636,7 +689,7 @@ export function ExpensesPage({ v }) {
               <div>
                 <div style={css("font-weight:600;font-size:14px")}>
                   {translateUi("Pagas em") + " "}
-                  {display(v.xMonthL)}
+                  {display(v.xMonthIn)}
                 </div>
                 <div style={css("font-size:11px;color:#6E6668")}>
                   {display(v.xmpN)}
@@ -695,23 +748,6 @@ export function ExpensesPage({ v }) {
                           {translateUi("autorenew")}
                         </span>
                       ) : null}
-                      {e.hasDocs ? (
-                        <span
-                          title={translateUi("Com documentos")}
-                          style={css(
-                            "display:inline-flex;align-items:center;font-size:10px;color:#8A8083;font-weight:500",
-                          )}
-                        >
-                          <span
-                            style={css(
-                              "font-family:'Material Symbols Rounded';font-size:13px",
-                            )}
-                          >
-                            {translateUi("attach_file")}
-                          </span>
-                          {display(e.nDocs)}
-                        </span>
-                      ) : null}
                     </div>
                     <div style={css("font-size:11px;color:#6E6668")}>
                       {display(e.catL)}
@@ -738,11 +774,16 @@ export function ExpensesPage({ v }) {
                   "padding:25px 18px;text-align:center;color:#6E6668;font-size:12px",
                 )}
               >
-                {translateUi("Ainda sem despesas pagas neste mês.")}
+                {translateUi(
+                  v.xOneMonth
+                    ? "Ainda sem despesas pagas neste mês."
+                    : "Ainda sem despesas pagas neste período.",
+                )}
               </div>
             ) : null}
             {v.xmpPg.has ? (
               <div
+                className="m-pager"
                 style={css(
                   "display:flex;align-items:center;gap:11px;padding:11px 14px;flex-wrap:wrap;font-size:11px;color:#6E6668",
                 )}
@@ -841,6 +882,8 @@ export function ExpensesPage({ v }) {
           )}
         >
           <div
+            ref={tabRow}
+            className="m-tabs"
             style={css(
               "display:flex;align-items:center;gap:5px;padding:11px 14px;border-bottom:1px solid #ECE7E8;flex-wrap:wrap",
             )}
@@ -851,6 +894,7 @@ export function ExpensesPage({ v }) {
                   key={$index}
                   className="om-1dcbb34574"
                   onClick={t.onClick}
+                  aria-pressed={t.on}
                   style={css(
                     "border:0;background:" +
                       (t.bg ?? "") +
@@ -866,7 +910,7 @@ export function ExpensesPage({ v }) {
             })}
             <div style={css("flex:1")} />
             <button
-              className="om-68465076a1 om-121e9873ad"
+              className="om-68465076a1 om-121e9873ad m-tabs-end"
               onClick={v.xExport}
               style={css(
                 "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;font-weight:500;padding:7px 12px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .2s cubic-bezier(.2,.8,.2,1)",
@@ -883,11 +927,13 @@ export function ExpensesPage({ v }) {
             </button>
           </div>
           <div
+            className="m-filters"
             style={css(
               "display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid #ECE7E8;flex-wrap:wrap",
             )}
           >
             <div
+              className="m-search"
               style={css("position:relative;flex:1 1 228px;max-width:368px")}
             >
               <span
@@ -1137,24 +1183,12 @@ export function ExpensesPage({ v }) {
                   </span>
                 </div>
               </label>
-              <label
-                style={css(
-                  "display:flex;align-items:center;gap:7px;font-size:11px;color:#1F1A1C;height:35px;cursor:pointer",
-                )}
-              >
-                <input
-                  type="checkbox"
-                  checked={v.xF.docs}
-                  onChange={v.onXDocs}
-                  style={css("width:16px;height:16px;accent-color:#D9123F")}
-                />
-                {translateUi("Só com documentos")}
-              </label>
             </div>
           ) : null}
           <div style={css("overflow-x:auto")}>
-            <div style={css("min-width:823px")}>
+            <div className="m-table" style={css("min-width:823px")}>
               <div
+                className="m-head"
                 style={css(
                   "display:grid;grid-template-columns:79px minmax(0,2.4fr) minmax(0,1.6fr) 1fr 1fr 147px;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
                 )}
@@ -1267,7 +1301,7 @@ export function ExpensesPage({ v }) {
                 return (
                   <div
                     key={$index}
-                    className="om-81b864554d"
+                    className="om-81b864554d m-row m-row-expense"
                     role="button"
                     onClick={e.onOpen}
                     style={css(
@@ -1301,23 +1335,6 @@ export function ExpensesPage({ v }) {
                             )}
                           >
                             {translateUi("autorenew")}
-                          </span>
-                        ) : null}
-                        {e.hasDocs ? (
-                          <span
-                            title={translateUi("Com documentos anexados")}
-                            style={css(
-                              "display:inline-flex;align-items:center;gap:1px;font-size:10px;color:#8A8083;font-weight:500",
-                            )}
-                          >
-                            <span
-                              style={css(
-                                "font-family:'Material Symbols Rounded';font-size:13px",
-                              )}
-                            >
-                              {translateUi("attach_file")}
-                            </span>
-                            {display(e.nDocs)}
                           </span>
                         ) : null}
                       </div>
@@ -1472,6 +1489,7 @@ export function ExpensesPage({ v }) {
           </div>
           {v.xLPg.has ? (
             <div
+              className="m-pager"
               style={css(
                 "display:flex;align-items:center;gap:11px;padding:11px 14px;flex-wrap:wrap;font-size:11px;color:#6E6668",
               )}
@@ -1689,7 +1707,6 @@ export function ExpensesPage({ v }) {
                     {display(r.last)}
                     {" " + translateUi("·") + " "}
                     {display(r.ytd)}
-                    {" " + translateUi("em 2026")}
                   </div>
                 </div>
                 <div

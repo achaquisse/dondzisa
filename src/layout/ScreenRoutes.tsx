@@ -2,6 +2,7 @@ import { lazy } from "react";
 import type { ComponentType } from "react";
 import { Route, Routes, Navigate } from "react-router-dom";
 import { authPaths } from "../router/paths.ts";
+import { reloadForMissingCode } from "../pwa/appUpdate.ts";
 
 type PageProps = { v: any };
 
@@ -9,7 +10,11 @@ function lazyPage<K extends string>(
   load: () => Promise<Record<K, ComponentType<PageProps>>>,
   name: K,
 ) {
-  return lazy(() => load().then((module) => ({ default: module[name] })));
+  return lazy(() =>
+    load()
+      .catch(reloadForMissingCode)
+      .then((module) => ({ default: module[name] })),
+  );
 }
 
 const DashboardPage = lazyPage(

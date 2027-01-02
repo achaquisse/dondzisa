@@ -251,7 +251,7 @@ test(
     assert.equal(await count(), before + 1);
     const users = await secretary("GET", "/users?limit=50");
     const me = (users.body as any).items.find((user: any) => user.id === "u2");
-    assert.equal(me.last_seen_label, "Agora");
+    assert.ok(Date.now() - Date.parse(me.last_login_at) < 60_000);
     const gestor = await as("americo@omniscience.co.mz");
     const id = (created.body as any).id;
     assert.equal((await gestor("DELETE", `${C}/students/${id}`)).status, 204);
@@ -300,7 +300,10 @@ test(
       const beira = (centres.body as any).items.find(
         (item: any) => item.id === "saber-mais-beira",
       );
-      assert.equal(beira.manager.email, "laura@sabermais.co.mz");
+      assert.deepEqual(
+        beira.managers.map((manager: any) => manager.email),
+        ["laura@sabermais.co.mz"],
+      );
 
       const centre = {
         id: "centre-integracao",
@@ -316,22 +319,31 @@ test(
       );
       const created = await admin("POST", "/admin/centres", {
         ...centre,
-        manager_email: "nova.gestora@example.com",
-        manager_name: "Nova Gestora",
+        managers: [{ email: "nova.gestora@example.com", name: "Nova Gestora" }],
       });
       assert.equal(created.status, 201);
-      assert.equal((created.body as any).manager.status, "invited");
+      assert.equal((created.body as any).managers[0].status, "invited");
 
       const changed = await admin("PUT", "/admin/centres/centre-integracao", {
         ...centre,
-        manager_email: "yolanda@omniscience.co.mz",
+        managers: [
+          { email: "yolanda@omniscience.co.mz" },
+          { email: "nova.gestora@example.com" },
+        ],
       });
       assert.equal(changed.status, 200);
-      assert.deepEqual((changed.body as any).manager, {
-        email: "yolanda@omniscience.co.mz",
-        name: "Yolanda Mabunda",
-        status: "active",
-      });
+      assert.deepEqual((changed.body as any).managers, [
+        {
+          email: "yolanda@omniscience.co.mz",
+          name: "Yolanda Mabunda",
+          status: "active",
+        },
+        {
+          email: "nova.gestora@example.com",
+          name: "Nova Gestora",
+          status: "invited",
+        },
+      ]);
 
       const audit = await admin(
         "GET",
@@ -340,7 +352,7 @@ test(
       assert.equal(audit.status, 200);
       assert.ok((audit.body as any).total >= 1);
 
-      // One Gestor principal per centre, granted only by administrators.
+      // The Gestor principal role is granted only by administrators.
       const users = (await laura("GET", "/users?limit=50")).body as any;
       const yolanda = users.items.find((user: any) => user.id === "u2");
       const promote = await laura("PUT", "/users/u2", {
@@ -354,11 +366,6 @@ test(
         { email: "outro@example.com", role_id: "gestor" },
       );
       assert.equal(invite.status, 403);
-      const second = await admin("PUT", "/users/u2", {
-        ...yolanda,
-        centre_roles: { ...yolanda.centre_roles, "saber-mais-beira": "gestor" },
-      });
-      assert.equal(second.status, 409);
     } finally {
       await cleanUp();
     }
@@ -413,3 +420,18 @@ test(
     );
   },
 );
+
+test("the last centre is kept in the user's account", { skip }, async () => {
+  const LAST = "/users/self/last-centre";
+  const celeste = await as("celeste@omniscience.co.mz");
+  const save = (centre_id: string) => celeste("PUT", LAST, { centre_id });
+  assert.equal((await save("omniscience-maputo")).status, 204);
+  assert.equal((await save("saber-mais-beira")).status, 403);
+  // Another session of the same account, as on another device.
+  const other = await as("celeste@omniscience.co.mz");
+  assert.equal(
+    ((await other("GET", "/users/self")).body as any).last_centre,
+    "omniscience-maputo",
+  );
+  assert.equal((await save("omniscience-matola")).status, 204);
+});

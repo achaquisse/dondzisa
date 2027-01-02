@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { logError } from "../data/errors.ts";
 import { css } from "../style.ts";
 
 /** Card documents (BI, carta) are ISO/IEC 7810 ID-1: 85.6 × 54 mm. */
@@ -98,6 +99,7 @@ export function CameraCapture({
           setCameras(devices.filter((d) => d.kind === "videoinput").length);
       })
       .catch((reason) => {
+        logError("Opening the camera", reason);
         if (!gone) setError(cameraError(reason));
       });
     return () => {

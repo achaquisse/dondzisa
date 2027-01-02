@@ -55,6 +55,25 @@ Feature: Tuition fee payments
     And I press the key "Escape"
     Then the URL should not contain "modal=receipt"
 
+  @TC-PAY-007
+  Scenario: Cancelling an unpaid fee records who cancelled it and why
+    When I search fees for "Abdul"
+    Then the payments tab "Em atraso" should show 2
+    When I cancel the first overdue fee of "Abdul Gafur Omar Amade" because of "Cobrança indevida"
+    Then I should see the notification "Cobrança anulada"
+    And the payments tab "Em atraso" should show 1
+    And the payments tab "Anuladas" should show 1
+    When my changes are saved
+    And I reload the page
+    And I click the payments tab "Anuladas"
+    And I click the button "Ver motivo"
+    Then I should see the text "Anulada por"
+    And I should see the text "Yolanda Mabunda"
+    And I should see the text "Cobrança indevida"
+    And I should see today's date
+    When I click the button "Repor cobrança"
+    Then the payments tab "Em atraso" should show 2
+
   @TC-PAY-010
   Scenario: A discount reduces the fee and shows on the receipt
     When I pay the first overdue fee of "Abdul Gafur Omar Amade" and a discount of "50%" for "Bolsa de estudo"

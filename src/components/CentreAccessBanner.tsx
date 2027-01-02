@@ -24,7 +24,7 @@ export function CentreAccessBanner({ centre }: { centre: string | null }) {
     <div
       role="status"
       data-testid="centre-access-banner"
-      className="fixed bottom-4 left-4 z-[96] flex max-w-[calc(100vw-28px)] flex-wrap items-center gap-2.5 rounded-2xl bg-[#7a0f2a] py-2 pr-2 pl-3.5 text-[12px] text-white shadow-[0_18px_40px_-12px_rgba(122,15,42,.55)]"
+      className="above-nav fixed bottom-4 left-4 z-[96] flex max-w-[calc(100vw-28px)] flex-wrap items-center gap-2.5 rounded-2xl bg-[#7a0f2a] py-2 pr-2 pl-3.5 text-[12px] text-white shadow-[0_18px_40px_-12px_rgba(122,15,42,.55)]"
     >
       <span className="font-['Material_Symbols_Rounded'] text-[18px] leading-none">
         admin_panel_settings

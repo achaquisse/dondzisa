@@ -59,9 +59,11 @@ export function StudentsPage({ v }) {
       )}
     >
       <div
+        className="m-filters"
         style={css("display:flex;gap:7px;flex-wrap:wrap;align-items:center")}
       >
         <div
+          className="m-search"
           style={css(
             "position:relative;flex:1 1 193px;min-width:175px;max-width:315px",
           )}
@@ -119,8 +121,11 @@ export function StudentsPage({ v }) {
           border={v.stuYearBd}
         >
           <option value="all">{translateUi("Todos os anos")}</option>
-          <option value="2026">{translateUi("Inscritos em 2026")}</option>
-          <option value="2025">{translateUi("Inscritos em 2025")}</option>
+          {(v.stuYearOpts || []).map((o) => (
+            <option key={o.id} value={o.id}>
+              {display(o.label)}
+            </option>
+          ))}
           <option value="range">{translateUi("Intervalo de datas…")}</option>
         </FilterSelect>
         {v.stuIsRange ? (
@@ -167,7 +172,7 @@ export function StudentsPage({ v }) {
         <div style={css("flex:1")} />
         {v.isGestor ? (
           <button
-            className="om-061bcd8bad om-121e9873ad"
+            className="om-061bcd8bad om-121e9873ad m-action"
             onClick={v.goNew}
             style={css(
               "background:#1F1A1C;color:#fff;border:0;border-radius:999px;font-weight:500;height:35px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 7px 16px -9px rgba(31,26,28,.6);transition:all .2s cubic-bezier(.2,.8,.2,1)",
@@ -190,8 +195,9 @@ export function StudentsPage({ v }) {
         )}
       >
         <div style={css("overflow-x:auto")}>
-          <div style={css("min-width:630px")}>
+          <div className="m-table" style={css("min-width:630px")}>
             <div
+              className="m-head"
               style={css(
                 "display:grid;grid-template-columns:2.4fr 2fr 1.2fr 1fr 28px;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid #ECE7E8;background:#FBFAFA",
               )}
@@ -287,7 +293,7 @@ export function StudentsPage({ v }) {
               return (
                 <button
                   key={$index}
-                  className="om-05fdbbf919"
+                  className="om-05fdbbf919 m-row m-row-student"
                   onClick={v31.s.onClick}
                   style={css(
                     "width:100%;display:grid;grid-template-columns:2.4fr 2fr 1.2fr 1fr 28px;gap:11px;align-items:center;padding:11px 18px;border:0;border-bottom:1px solid #F4F0F1;background:#fff;cursor:pointer;text-align:left",
@@ -402,6 +408,7 @@ export function StudentsPage({ v }) {
         </div>
         {v.stuPg.has ? (
           <div
+            className="m-pager"
             style={css(
               "display:flex;align-items:center;gap:11px;padding:11px 14px;flex-wrap:wrap;font-size:11px;color:#6E6668",
             )}

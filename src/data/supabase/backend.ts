@@ -3,7 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { AxiosError, AxiosHeaders } from "axios";
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { api, setSessionBridge } from "../api.ts";
+import { googleConfig } from "../../auth/googleConfig.ts";
 import { readMockCredential } from "../../auth/googleIdentity.ts";
+import { leaveForSignIn, takeReturnPath } from "../../auth/returnPath.ts";
 import { createSupabaseServer, NetworkError } from "./server.ts";
 import type { SupabaseServer } from "./server.ts";
 
@@ -33,6 +35,30 @@ export function readSupabaseConfig(
   };
 }
 
+/** Whether Supabase Auth has just sent the browser back from Google. */
+export function isAuthRedirect(href: string): boolean {
+  const url = new URL(href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  return (
+    url.searchParams.has("code") ||
+    url.searchParams.has("error_description") ||
+    hash.has("error_description")
+  );
+}
+
+/**
+ * The client ignores a one-time code it has no verifier for (the sign-in was
+ * started in another browser or address), which leaves nobody signed in.
+ */
+async function unfinishedSignIn(client: SupabaseClient) {
+  const { data, error } = await client.auth.getSession();
+  if (error || data.session) return error;
+  return Object.assign(
+    new Error("The sign-in was not started in this browser and address."),
+    { code: "pkce_code_verifier_not_found" },
+  );
+}
+
 /** An axios adapter that answers API requests from the Supabase server. */
 export function createSupabaseAdapter(server: SupabaseServer): AxiosAdapter {
   return async (config: InternalAxiosRequestConfig) => {
@@ -50,7 +76,16 @@ export function createSupabaseAdapter(server: SupabaseServer): AxiosAdapter {
         cause instanceof NetworkError || cause instanceof TypeError
           ? cause.message
           : String(cause);
-      throw new AxiosError(message, AxiosError.ERR_NETWORK, config);
+      const failure = new AxiosError(
+        message,
+        // Anything else is a fault in the app, not in the connection.
+        cause instanceof NetworkError || cause instanceof TypeError
+          ? AxiosError.ERR_NETWORK
+          : AxiosError.ERR_BAD_RESPONSE,
+        config,
+      );
+      failure.cause = cause as Error;
+      throw failure;
     }
     const response = {
       data: result.body ?? "",
@@ -78,15 +113,21 @@ export function createSupabaseAdapter(server: SupabaseServer): AxiosAdapter {
 /**
  * Sends every API request to Supabase and signs in through Supabase Auth:
  * Google ID tokens go to signInWithIdToken, development picker credentials
- * sign in to the seeded demo account with the development password.
+ * sign in to the seeded demo account with the development password. With
+ * VITE_GOOGLE_AUTH_MODE=supabase, Supabase redirects to Google instead.
+ * Resolves once a returning redirect, if any, has been processed.
  */
-export function installSupabaseBackend(
+export async function installSupabaseBackend(
   config: SupabaseConfig = readSupabaseConfig(),
-): SupabaseClient {
+): Promise<SupabaseClient> {
+  const returning =
+    googleConfig.mode === "supabase" && isAuthRedirect(window.location.href);
   const client = createClient(config.url, config.key, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
+      flowType: "pkce",
+      detectSessionInUrl: googleConfig.mode === "supabase",
       storageKey: "omni_supabase_auth",
     },
   });
@@ -100,7 +141,34 @@ export function installSupabaseBackend(
     )
       server.reset();
   });
+  let redirectResult: Promise<void> | undefined;
+  if (returning) {
+    // The client exchanges the code while it initialises. Wait for it, so the
+    // router starts from the address the user left, without the one-time code.
+    const { error: refused } = await client.auth.initialize();
+    const error = refused ?? (await unfinishedSignIn(client));
+    window.history.replaceState(window.history.state, "", takeReturnPath());
+    redirectResult = error ? Promise.reject(error) : Promise.resolve();
+    // Reported when the sign-in screen reads it.
+    redirectResult.catch(() => {});
+  }
   setSessionBridge({
+    redirectResult,
+    async startRedirect() {
+      const { error } = await client.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: leaveForSignIn(),
+          queryParams: {
+            prompt: "select_account",
+            ...(googleConfig.hostedDomain
+              ? { hd: googleConfig.hostedDomain }
+              : {}),
+          },
+        },
+      });
+      if (error) throw error;
+    },
     async signIn(credential) {
       const demo = readMockCredential(credential);
       const { error } = demo

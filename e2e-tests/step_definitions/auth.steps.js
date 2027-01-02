@@ -60,6 +60,14 @@ When("I switch to the centre {string}", (city) => {
   I.waitForElement({ css: `button[data-centre="${city}"]` }, 10);
 });
 
+Then("the user menu should show the centre initials {string}", (initials) => {
+  I.see(initials, { css: ".topnav-user-button .topnav-user-centre" });
+});
+
+When("this browser forgets the last selected centre", () => {
+  I.executeScript(() => localStorage.removeItem("omni_last_centre_v1"));
+});
+
 When("I sign out", () => {
   assert.ok(scenario.user, "Nobody is signed in");
   shell.signOut(scenario.user.name);

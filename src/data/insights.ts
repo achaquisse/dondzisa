@@ -7,12 +7,25 @@ import {
   enrollmentYear,
   gradeSummary,
   isoFromLabel,
-  REFERENCE_DATE,
-  REFERENCE_TIME,
   studentCharges,
   studentStatus,
 } from "./listViews.ts";
 import type { Charge } from "./listViews.ts";
+import {
+  expectedRecurring,
+  isMonth,
+  lastMonths,
+  monthCount,
+  monthsOf,
+  shiftPeriod,
+} from "./periods.ts";
+import {
+  currentMonth,
+  currentYear,
+  shiftMonth,
+  timeNow,
+  todayIso,
+} from "./today.ts";
 import { isEnrolmentFeeKey } from "./enrolmentYears.ts";
 import type { ManagementData } from "./resources.ts";
 
@@ -43,58 +56,41 @@ export type ReportId = (typeof REPORT_IDS)[number];
 
 const monthOf = (date: string) => date.slice(0, 7);
 
-function shiftMonth(month: string, delta: number) {
-  const [year, value] = month.split("-").map(Number);
-  const index = year * 12 + (value - 1) + delta;
-  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
-}
-
 function monthWindow(last: string, count: number) {
   return Array.from({ length: count }, (_, index) =>
     shiftMonth(last, index - count + 1),
   );
 }
 
-const REFERENCE_MONTH = monthOf(REFERENCE_DATE);
-const LAST_CLOSED_MONTH = shiftMonth(REFERENCE_MONTH, -1);
-const PERIOD = monthWindow(LAST_CLOSED_MONTH, 6);
+/** The last month that has ended. */
+const lastClosedMonth = () => shiftMonth(currentMonth(), -1);
 
-/** The default report range (the last six closed months), as YYYY-MM. */
-export const DEFAULT_REPORT_RANGE = {
-  from: PERIOD[0],
-  to: PERIOD[PERIOD.length - 1],
-};
+/** The last six closed months. */
+const closedMonths = () => monthWindow(lastClosedMonth(), 6);
 
-export { shiftMonth };
+/** The default report range: the last six months, the current one included. */
+export const defaultReportRange = () => lastMonths(6);
 
 /** Months a report covers, and the equally long window just before it. */
 export type ReportPeriod = { months: string[]; previous: string[] };
 
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const MAX_REPORT_MONTHS = 24;
 
-/** The last six closed months unless `from`/`to` (YYYY-MM) say otherwise. */
+/** The default range unless `from`/`to` (YYYY-MM) say otherwise. */
 export function reportPeriod(
   from?: string,
   to?: string,
 ): ReportPeriod | string {
-  if (!from && !to)
-    return {
-      months: PERIOD,
-      previous: monthWindow(shiftMonth(PERIOD[0], -1), PERIOD.length),
-    };
-  if (!from || !to || !MONTH.test(from) || !MONTH.test(to))
+  const period = from || to ? { from, to } : defaultReportRange();
+  if (!isMonth(period.from) || !isMonth(period.to))
     return "from and to must both be months in the form YYYY-MM.";
-  if (from > to) return "from must not be after to.";
-  const months: string[] = [];
-  for (let month = from; month <= to; month = shiftMonth(month, 1)) {
-    months.push(month);
-    if (months.length > MAX_REPORT_MONTHS)
-      return `A report covers at most ${MAX_REPORT_MONTHS} months.`;
-  }
+  const range = { from: period.from, to: period.to };
+  if (range.from > range.to) return "from must not be after to.";
+  if (monthCount(range) > MAX_REPORT_MONTHS)
+    return `A report covers at most ${MAX_REPORT_MONTHS} months.`;
   return {
-    months,
-    previous: monthWindow(shiftMonth(from, -1), months.length),
+    months: monthsOf(range),
+    previous: monthsOf(shiftPeriod(range, -1)),
   };
 }
 
@@ -167,11 +163,12 @@ function context(data: ManagementData, centreId: string) {
         course: findCourse(own.course) ?? course,
         receipt,
         paidOn: receipt ? isoFromLabel(receipt.date) : null,
-        dueOn: isoFromLabel(charge.due) ?? REFERENCE_DATE,
+        dueOn: isoFromLabel(charge.due) ?? todayIso(),
       };
     });
   });
   const expenses: any[] = (data.finance as any).L;
+  const recurring: any[] = (data.finance as any).R ?? [];
   const paidExpenses = (months: string[]) =>
     sum(
       expenses
@@ -208,6 +205,7 @@ function context(data: ManagementData, centreId: string) {
     students,
     charges,
     expenses,
+    recurring,
     paidExpenses,
     income,
     currentClasses,
@@ -221,14 +219,16 @@ function context(data: ManagementData, centreId: string) {
 type Context = ReturnType<typeof context>;
 
 function todaysClasses(ctx: Context, teacher?: string, teacherId?: string) {
+  const today = todayIso();
+  const time = timeNow();
   return ctx.currentClasses
     .filter(
       (cls) =>
         (teacherId
           ? cls.profId === teacherId
           : !teacher || cls.prof === teacher) &&
-        cls.sd <= REFERENCE_DATE &&
-        classMeetsOn(cls.days, REFERENCE_DATE),
+        cls.sd <= today &&
+        classMeetsOn(cls.days, today),
     )
     .sort((a, b) => a.time.localeCompare(b.time))
     .map((cls) => ({
@@ -238,7 +238,7 @@ function todaysClasses(ctx: Context, teacher?: string, teacherId?: string) {
       teacher_name: cls.prof,
       room: cls.room,
       enrolled_count: ctx.classStudents(cls).length,
-      status: slotStatus(cls.time, REFERENCE_TIME),
+      status: slotStatus(cls.time, time),
     }));
 }
 
@@ -263,8 +263,8 @@ function payment(item: StudentCharge) {
 const receiptOrder = (value: string) => Number(value.split("/")[1]) || 0;
 
 function birthdays(ctx: Context) {
-  const today = dayNumber(REFERENCE_DATE);
-  const year = +REFERENCE_DATE.slice(0, 4);
+  const today = dayNumber(todayIso());
+  const year = +currentYear();
   return ctx.students
     .filter(
       (student) => studentStatus(student, ctx.ops, ctx.records) !== "drop",
@@ -316,7 +316,7 @@ function teacherSummary(ctx: Context, teacher: string, teacherId?: string) {
     .filter((entry) => entry.count > 0)
     .sort((a, b) => b.count - a.count);
   const nextExam = classes
-    .filter((cls) => cls.ed >= REFERENCE_DATE)
+    .filter((cls) => cls.ed >= todayIso())
     .sort((a, b) => a.ed.localeCompare(b.ed))[0];
   const today = todaysClasses(ctx, teacher, teacherId);
   const unmarked = today.filter((entry) => {
@@ -338,7 +338,7 @@ function teacherSummary(ctx: Context, teacher: string, teacherId?: string) {
       class_id: entry.class_id,
       class_name: entry.name,
       student_count: entry.enrolled_count,
-      date: REFERENCE_DATE,
+      date: todayIso(),
     })),
     ...(nextExam
       ? [
@@ -428,28 +428,29 @@ export function buildDashboard(
   const ctx = context(data, centreId);
   const late = ctx.charges.filter((item) => item.st === "late");
   const lateStudents = [...new Set(late.map((item) => item.student))];
-  const incomeNow = ctx.income([LAST_CLOSED_MONTH]);
-  const expensesNow = ctx.paidExpenses([LAST_CLOSED_MONTH]);
+  const month = lastClosedMonth();
+  const incomeNow = ctx.income([month]);
+  const expensesNow = ctx.paidExpenses([month]);
   const active = ctx.students.filter(
     (student) => studentStatus(student, ctx.ops, ctx.records) !== "drop",
   );
   return {
-    reference_date: REFERENCE_DATE,
-    month: LAST_CLOSED_MONTH,
+    reference_date: todayIso(),
+    month,
     kpis: {
       income: money(incomeNow),
-      previous_income: money(ctx.income([shiftMonth(LAST_CLOSED_MONTH, -1)])),
+      previous_income: money(ctx.income([shiftMonth(month, -1)])),
       expenses: money(expensesNow),
       balance: money(incomeNow - expensesNow),
       overdue: money(sum(late.map((item) => item.amt))),
       overdue_student_count: lateStudents.length,
       active_student_count: active.length,
       new_enrolment_count: ctx.students.filter(
-        (student) => enrollmentYear(student) === REFERENCE_DATE.slice(0, 4),
+        (student) => enrollmentYear(student) === currentYear(),
       ).length,
       dropout_count: ctx.students.length - active.length,
     },
-    monthly_totals: PERIOD.map((month) => ({
+    monthly_totals: closedMonths().map((month) => ({
       month,
       income: money(ctx.income([month])),
       expenses: money(ctx.paidExpenses([month])),
@@ -490,7 +491,48 @@ export function buildDashboard(
 }
 
 function financialReport(ctx: Context, { months, previous }: ReportPeriod) {
-  const lastMonth = months[months.length - 1];
+  // Classes are compared in one month: the last one that has started or, in a
+  // period still to come, its first.
+  const now = currentMonth();
+  const classMonth = months.filter((month) => month <= now).at(-1) ?? months[0];
+  // What is still expected from this month on: unpaid charges by due date and
+  // the expenses to pay, with the recurring ones not registered yet.
+  const unpaid = ctx.charges.filter(
+    (item) =>
+      (item.st === "pending" || item.st === "late") &&
+      monthOf(item.dueOn) >= now &&
+      months.includes(monthOf(item.dueOn)),
+  );
+  const toPay = [
+    ...ctx.expenses.filter(
+      (item) => item.status === "due" || item.status === "expected",
+    ),
+    ...expectedRecurring(months, ctx.expenses, ctx.recurring),
+  ].filter(
+    (item) =>
+      monthOf(item.due) >= now && months.includes(monthOf(String(item.due))),
+  );
+  const amounts = (items: any[]) =>
+    sum(items.map((item) => Number(item.amt) || 0));
+  const expectedByCourse = new Map<string, { name: string; amount: number }>();
+  for (const item of unpaid) {
+    const entry = expectedByCourse.get(item.course.id) ?? {
+      name: item.course.name,
+      amount: 0,
+    };
+    entry.amount += item.amt;
+    expectedByCourse.set(item.course.id, entry);
+  }
+  const courseAmounts = (
+    courses: Map<string, { name: string; amount: number }>,
+  ) =>
+    [...courses]
+      .map(([course_id, entry]) => ({
+        course_id,
+        course_name: entry.name,
+        amount: money(entry.amount),
+      }))
+      .sort((a, b) => b.amount.amount - a.amount.amount);
   const incomeNow = ctx.income(months);
   const expenses = ctx.paidExpenses(months);
   const inPeriod = (item: StudentCharge) =>
@@ -551,20 +593,25 @@ function financialReport(ctx: Context, { months, previous }: ReportPeriod) {
       month,
       income: money(ctx.income([month])),
       expenses: money(ctx.paidExpenses([month])),
+      expected_income: money(
+        amounts(unpaid.filter((item) => monthOf(item.dueOn) === month)),
+      ),
+      expected_expenses: money(
+        amounts(toPay.filter((item) => monthOf(item.due) === month)),
+      ),
     })),
-    by_course: [...byCourse]
-      .map(([course_id, entry]) => ({
-        course_id,
-        course_name: entry.name,
-        amount: money(entry.amount),
-      }))
-      .sort((a, b) => b.amount.amount - a.amount.amount),
+    expected_income: money(amounts(unpaid)),
+    expected_income_count: unpaid.length,
+    expected_expenses: money(amounts(toPay)),
+    expected_expense_count: toPay.length,
+    by_course: courseAmounts(byCourse),
+    expected_by_course: courseAmounts(expectedByCourse),
     by_class: ctx.records.turmas.map((cls: any) => {
       const due = ctx.charges.filter(
         (item) =>
           item.cls.id === cls.id &&
           !isEnrolmentFeeKey(item.k) &&
-          monthOf(item.dueOn) === lastMonth &&
+          monthOf(item.dueOn) === classMonth &&
           item.st !== "cancel",
       );
       const expected = sum(due.map((item) => item.amt));
@@ -574,7 +621,7 @@ function financialReport(ctx: Context, { months, previous }: ReportPeriod) {
       return {
         class_id: cls.id,
         class_label: ctx.classLabel(cls),
-        month: lastMonth,
+        month: classMonth,
         expected: money(expected),
         paid: money(paid),
         outstanding: money(expected - paid),
@@ -585,7 +632,7 @@ function financialReport(ctx: Context, { months, previous }: ReportPeriod) {
 }
 
 function enrolmentsReport(ctx: Context, { months }: ReportPeriod) {
-  const year = REFERENCE_DATE.slice(0, 4);
+  const year = currentYear();
   const startMonth = (student: any) => {
     const first = enrollmentsOf(student, ctx.ops)[0];
     const cls = first && ctx.findClass(first.id);
@@ -775,7 +822,8 @@ function academicReport(ctx: Context, { months }: ReportPeriod) {
   );
   const assessed = sum(rows.map((row: any) => row.assessed_count));
   const scored = rows.filter((row: any) => row.average_score !== null);
-  const horizon = dayNumber(REFERENCE_DATE) + 30;
+  const today = todayIso();
+  const horizon = dayNumber(today) + 30;
   return {
     period_from: months[0],
     period_to: months[months.length - 1],
@@ -787,7 +835,7 @@ function academicReport(ctx: Context, { months }: ReportPeriod) {
       ? round1(sum(scored.map((row: any) => row.average_score)) / scored.length)
       : null,
     upcoming_exam_count: ctx.currentClasses.filter(
-      (cls) => cls.ed >= REFERENCE_DATE && dayNumber(cls.ed) <= horizon,
+      (cls) => cls.ed >= today && dayNumber(cls.ed) <= horizon,
     ).length,
     by_class: rows,
   };

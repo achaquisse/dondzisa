@@ -56,13 +56,18 @@ Given("the centre {string} has been created", (name) => {
   createFlowCentre();
 });
 
+When("I remove {string} as Gestor principal of the centre {string}", (user, name) => {
+  settingsPage.removeCentreManager(name, user);
+  I.seeToast("Centro actualizado");
+});
+
 When("I give {string} the role {string} in the centre {string}", (user, role, name) => {
   assert.equal(name, flow.centre.name);
   if (role === "Gestor principal") {
-    // Only platform administrators choose a centre's Gestor principal.
+    // Only platform administrators choose a centre's Gestores principais.
     const member = Object.values(users).find((candidate) => candidate.name === user);
     assert.ok(member, `Unknown user ${user}`);
-    settingsPage.setCentreManager(name, member.email);
+    settingsPage.addCentreManager(name, member.email);
     I.seeToast("Centro actualizado");
     I.openPath("/dashboard");
     I.waitForSaved();
@@ -310,6 +315,11 @@ When("I open the report {string} from {string} to {string}", (tab, from, to) => 
   I.waitForSaved();
   I.openPath(`/reports/${REPORT_TABS[tab]}?from=${from}&to=${to}`);
   I.seeHeading("Relatórios");
+});
+
+When("I choose the report period {string}", (preset) => {
+  I.click(".range-trigger");
+  I.click({ pw: `.range-preset:text-is("${preset}")` });
 });
 
 Then("the report should show {string}", (text) => {

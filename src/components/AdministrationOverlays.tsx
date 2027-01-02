@@ -17,6 +17,7 @@ export function AdministrationOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -181,6 +182,13 @@ export function AdministrationOverlays({ v }) {
                   <span style={css("font-size:11px;color:#4A4245")}>
                     {translateUi("Turmas a atribuir (opcional)")}
                   </span>
+                  {v.iv.manyEmails ? (
+                    <span style={css("font-size:11px;color:#6E6668")}>
+                      {translateUi(
+                        "Para atribuir turmas, convide uma pessoa de cada vez.",
+                      )}
+                    </span>
+                  ) : null}
                   <div
                     style={css(
                       "display:grid;grid-template-columns:repeat(auto-fill,minmax(193px,1fr));gap:5px;max-height:175px;overflow-y:auto",
@@ -250,6 +258,7 @@ export function AdministrationOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -331,10 +340,12 @@ export function AdministrationOverlays({ v }) {
                 >
                   {display(v.ud.stL)}
                 </span>
-                <span style={css("font-size:11px;color:#6E6668")}>
-                  {translateUi("Última actividade:") + " "}
-                  {display(v.ud.last)}
-                </span>
+                {v.ud.last ? (
+                  <span style={css("font-size:11px;color:#6E6668")}>
+                    {translateUi("Último login:") + " "}
+                    {display(v.ud.last)}
+                  </span>
+                ) : null}
                 <div style={css("flex:1")} />
                 <button
                   className="om-17278d0c8b"
@@ -366,6 +377,8 @@ export function AdministrationOverlays({ v }) {
                   return (
                     <div
                       key={$index}
+                      data-testid="user-centre"
+                      data-centre={v159.c.slug}
                       style={css(
                         "display:flex;align-items:center;gap:11px;padding:7px 11px;border:1px solid #F1ECED;border-radius:12px;flex-wrap:wrap",
                       )}
@@ -427,6 +440,11 @@ export function AdministrationOverlays({ v }) {
                     </div>
                   );
                 })}
+                {v.ud.cens?.length ? null : (
+                  <div style={css("font-size:12px;color:#6E6668")}>
+                    {translateUi("Sem acesso a nenhum centro.")}
+                  </div>
+                )}
               </div>
               {v.ud.isProfLike ? (
                 <div style={css("display:flex;flex-direction:column;gap:7px")}>
@@ -557,6 +575,7 @@ export function AdministrationOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:79;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -689,6 +708,7 @@ export function AdministrationOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -905,6 +925,7 @@ export function AdministrationOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:81;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -1438,6 +1459,7 @@ export function AdministrationOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -1558,6 +1580,9 @@ export function AdministrationOverlays({ v }) {
                       v.profOpts.map((prof) => (
                         <option key={prof.id} value={prof.id}>
                           {display(prof.name)} · {display(prof.email)}
+                          {prof.pending
+                            ? " · " + translateUi("convite pendente")
+                            : ""}
                         </option>
                       ))
                     ) : (
@@ -1752,6 +1777,7 @@ export function AdministrationOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:77;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}

@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { css } from "../style.ts";
 import { display } from "../components/render.ts";
+import { ActionMenu } from "../components/ActionMenu.tsx";
 import { StudentPhoto } from "../components/StudentPhoto.tsx";
 import { LIMITS } from "../data/inputRules.ts";
 import { ReportTabs } from "../components/ReportTabs.tsx";
+import { tabRow } from "../components/tabRow.ts";
 export function PaymentsPage({ v }) {
   const { t: translateUi } = useTranslation();
   return v.isPayments ? (
@@ -16,28 +18,32 @@ export function PaymentsPage({ v }) {
       <div
         style={css("display:flex;align-items:center;gap:7px;flex-wrap:wrap")}
       >
-        {(v.payPresets || []).map((p, $index) => {
-          return (
-            <button
-              key={$index}
-              className="om-0882f375f4 om-121e9873ad"
-              onClick={p.onClick}
-              style={css(
-                "border:1px solid " +
-                  (p.bd ?? "") +
-                  ";background:" +
-                  (p.bg ?? "") +
-                  ";color:" +
-                  (p.fg ?? "") +
-                  ";border-radius:999px;height:35px;padding:0 12px;cursor:pointer;font-weight:500;font-size:11px;transition:all .18s ease",
-              )}
-            >
-              {display(p.label)}
-            </button>
-          );
-        })}
+        <div ref={tabRow} className="m-presets">
+          {(v.payPresets || []).map((p, $index) => {
+            return (
+              <button
+                key={$index}
+                className="om-0882f375f4 om-121e9873ad"
+                onClick={p.onClick}
+                aria-pressed={p.on}
+                style={css(
+                  "border:1px solid " +
+                    (p.bd ?? "") +
+                    ";background:" +
+                    (p.bg ?? "") +
+                    ";color:" +
+                    (p.fg ?? "") +
+                    ";border-radius:999px;height:35px;padding:0 12px;cursor:pointer;font-weight:500;font-size:11px;transition:all .18s ease",
+                )}
+              >
+                {display(p.label)}
+              </button>
+            );
+          })}
+        </div>
         <div style={css("flex:1")} />
         <div
+          className="m-dates"
           style={css(
             "display:flex;align-items:center;gap:7px;font-size:11px;color:#6E6668;flex-wrap:wrap",
           )}
@@ -73,6 +79,7 @@ export function PaymentsPage({ v }) {
         </div>
       </div>
       <div
+        className="m-kpis"
         style={css(
           "display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px",
         )}
@@ -91,7 +98,10 @@ export function PaymentsPage({ v }) {
                 )}
               >
                 <span>{display(k.label)}</span>
-                <span style={css("font-size:11px;color:#A39A9D")}>
+                <span
+                  className="m-hide"
+                  style={css("font-size:11px;color:#A39A9D")}
+                >
                   {display(v.perLabel)}
                 </span>
               </div>
@@ -115,6 +125,8 @@ export function PaymentsPage({ v }) {
         )}
       >
         <div
+          ref={tabRow}
+          className="m-tabs"
           style={css(
             "display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid #ECE7E8;flex-wrap:wrap",
           )}
@@ -125,6 +137,7 @@ export function PaymentsPage({ v }) {
                 key={$index}
                 className="om-a9621c5dfb om-121e9873ad"
                 onClick={t.onClick}
+                aria-pressed={t.on}
                 style={css(
                   "border:0;background:" +
                     (t.bg ?? "") +
@@ -140,8 +153,9 @@ export function PaymentsPage({ v }) {
           })}
           <div style={css("flex:1")} />
           <button
-            className="om-574ccf92bd"
+            className="om-574ccf92bd m-tabs-end"
             onClick={v.exportPay}
+            title={translateUi("Exportar")}
             style={css(
               "background:#fff;color:#1F1A1C;border:1px solid #E7E1E2;border-radius:999px;padding:7px 12px;cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:5px;transition:all .2s ease",
             )}
@@ -157,11 +171,15 @@ export function PaymentsPage({ v }) {
           </button>
         </div>
         <div
+          className="m-filters"
           style={css(
             "display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid #ECE7E8;flex-wrap:wrap",
           )}
         >
-          <div style={css("position:relative;flex:1 1 228px;max-width:333px")}>
+          <div
+            className="m-search"
+            style={css("position:relative;flex:1 1 228px;max-width:333px")}
+          >
             <span
               style={css(
                 "position:absolute;left:11px;top:50%;transform:translateY(-50%);font-family:'Material Symbols Rounded';font-size:18px;color:#8A8083;pointer-events:none",
@@ -244,8 +262,9 @@ export function PaymentsPage({ v }) {
           ) : null}
         </div>
         <div style={css("overflow-x:auto")}>
-          <div style={css("min-width:788px")}>
+          <div className="m-table" style={css("min-width:788px")}>
             <div
+              className="m-head"
               style={css(
                 "display:grid;grid-template-columns:2.2fr 1.9fr 1fr 1fr 1.3fr 149px;gap:11px;padding:11px 18px;font-size:11px;font-weight:600;color:#6E6668;letter-spacing:.04em;text-transform:uppercase;background:#FBFAFA;border-bottom:1px solid #ECE7E8",
               )}
@@ -333,6 +352,7 @@ export function PaymentsPage({ v }) {
               return (
                 <div
                   key={$index}
+                  className="m-row m-row-charge"
                   style={css(
                     "display:grid;grid-template-columns:2.2fr 1.9fr 1fr 1fr 1.3fr 149px;gap:11px;align-items:center;padding:9px 18px;border-bottom:1px solid #F4F0F1",
                   )}
@@ -392,7 +412,9 @@ export function PaymentsPage({ v }) {
                       </div>
                     ) : null}
                   </div>
-                  <div>{display(c.due)}</div>
+                  <div data-m-label={translateUi("Vencimento")}>
+                    {display(c.due)}
+                  </div>
                   <div
                     style={css(
                       "display:flex;flex-direction:column;align-items:flex-start;gap:3px",
@@ -433,26 +455,24 @@ export function PaymentsPage({ v }) {
                         >
                           {translateUi("Pagar")}
                         </button>
+                        <ActionMenu
+                          items={[
+                            {
+                              id: "waive-" + c.k,
+                              label: "Anular cobrança",
+                              icon: "block",
+                              danger: true,
+                              onClick: c.onWaive,
+                            },
+                          ]}
+                          label="Mais acções"
+                          compact
+                          testId={"charge-row-menu-" + c.k}
+                        />
                       </>
                     ) : null}
                     {c.isPaid ? (
                       <>
-                        <button
-                          className="om-ec4fb52db1"
-                          onClick={c.onCancelPay}
-                          title={translateUi("Anular pagamento")}
-                          style={css(
-                            "border:0;background:transparent;width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:#6E6668;flex-shrink:0;transition:all .15s ease",
-                          )}
-                        >
-                          <span
-                            style={css(
-                              "font-family:'Material Symbols Rounded';font-size:17px",
-                            )}
-                          >
-                            {translateUi("undo")}
-                          </span>
-                        </button>
                         <button
                           className="om-574ccf92bd"
                           onClick={c.onRc}
@@ -469,6 +489,20 @@ export function PaymentsPage({ v }) {
                           </span>
                           {translateUi("Recibo")}
                         </button>
+                        <ActionMenu
+                          items={[
+                            {
+                              id: "cancel-pay-" + c.k,
+                              label: "Anular pagamento",
+                              icon: "block",
+                              danger: true,
+                              onClick: c.onCancelPay,
+                            },
+                          ]}
+                          label="Mais acções"
+                          compact
+                          testId={"payment-row-menu-" + c.k}
+                        />
                       </>
                     ) : null}
                     {c.isCancel ? (
@@ -538,6 +572,7 @@ export function PaymentsPage({ v }) {
         </div>
         {v.payHasRows ? (
           <div
+            className="m-pager"
             style={css(
               "display:flex;align-items:center;gap:11px;padding:11px 14px;flex-wrap:wrap;font-size:11px;color:#6E6668",
             )}

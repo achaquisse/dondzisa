@@ -21,6 +21,7 @@ export function CommonOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:96;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -184,36 +185,6 @@ export function CommonOverlays({ v }) {
                       {display(n.icon)}
                     </span>
                     {display(n.label)}
-                  </button>
-                );
-              })}
-            </div>
-            <div style={css("display:flex;flex-direction:column;gap:4px")}>
-              <div
-                style={css(
-                  "font-size:10px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#A39A9D;padding:0 4px 4px",
-                )}
-              >
-                {translateUi("Ver protótipo como")}
-              </div>
-              {(v.roles || []).map((r, $index) => {
-                return (
-                  <button
-                    key={$index}
-                    className="om-a9621c5dfb om-121e9873ad"
-                    onClick={r.onClick}
-                    style={css(
-                      "display:flex;flex-direction:column;gap:1px;padding:11px 12px;border:0;border-radius:14px;background:" +
-                        (r.bg ?? "") +
-                        ";cursor:pointer;text-align:left;transition:all .2s cubic-bezier(.2,.8,.2,1)",
-                    )}
-                  >
-                    <span style={css("font-weight:500")}>
-                      {display(r.label)}
-                    </span>
-                    <span style={css("font-size:11px;color:#6E6668")}>
-                      {display(r.sub)}
-                    </span>
                   </button>
                 );
               })}
@@ -462,6 +433,7 @@ export function CommonOverlays({ v }) {
                 ) : null}
               </div>
               <div
+                className="m-hide"
                 style={css(
                   "display:flex;gap:14px;align-items:center;padding:9px 16px;border-top:1px solid #F1ECED;font-size:11px;color:#8A8083;flex-shrink:0",
                 )}
@@ -484,6 +456,7 @@ export function CommonOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:83;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -638,23 +611,6 @@ export function CommonOverlays({ v }) {
                   />
                 </label>
               ) : null}
-              {v.actIsDrop ? (
-                <label
-                  style={css(
-                    "display:flex;align-items:center;gap:9px;font-size:11px;cursor:pointer",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={v.actRefund}
-                    onChange={v.onActRefund}
-                    style={css("width:16px;height:16px;accent-color:#1F1A1C")}
-                  />
-                  {translateUi(
-                    "Anular mensalidades futuras (a partir de Outubro)",
-                  )}
-                </label>
-              ) : null}
               {v.actAskRefund ? (
                 <div
                   role="radiogroup"
@@ -772,6 +728,7 @@ export function CommonOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:83;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -913,6 +870,7 @@ export function CommonOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:83;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -997,6 +955,7 @@ export function CommonOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:83;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -1258,6 +1217,7 @@ export function CommonOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:81;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -1410,6 +1370,7 @@ export function CommonOverlays({ v }) {
             )}
           />
           <div
+            className="sheet-layer"
             style={css(
               "position:fixed;inset:0;z-index:81;display:grid;place-items:center;padding:14px;pointer-events:none",
             )}
@@ -1557,6 +1518,7 @@ export function CommonOverlays({ v }) {
       ) : null}
       {v.pMulti?.isOpen ? (
         <div
+          className="sheet-layer"
           style={css(
             "position:fixed;inset:0;background:rgba(31,26,28,.32);backdrop-filter:blur(5px);z-index:80;display:grid;place-items:center;padding:14px;animation:fade .2s ease backwards",
           )}
@@ -1678,6 +1640,7 @@ export function CommonOverlays({ v }) {
       ) : null}
       {v.payOpen ? (
         <div
+          className="sheet-layer"
           style={css(
             "position:fixed;inset:0;background:rgba(31,26,28,.32);backdrop-filter:blur(5px);z-index:80;display:grid;place-items:center;padding:14px;animation:fade .2s ease backwards",
           )}
